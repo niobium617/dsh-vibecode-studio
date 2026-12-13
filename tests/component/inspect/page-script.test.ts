@@ -128,6 +128,25 @@ describe('installVibePicker', () => {
     })
   })
 
+  it('picks the containing button and only its own route heading after scrolling', () => {
+    document.body.innerHTML = '<ul><li><h3>断桥</h3><button>查看路线</button></li>' +
+      '<li><h3>曲院风荷</h3><button><span>查看路线</span></button></li></ul>'
+    const button = document.querySelectorAll('button')[1]!
+    Object.defineProperty(document.querySelectorAll('h3')[1]!, 'innerText', { value: '曲院风荷' })
+    vi.spyOn(button, 'getBoundingClientRect').mockReturnValue(RECT)
+    vi.stubGlobal('scrollY', 720)
+    try {
+      evaluate()
+      pickWindow.__vibePicker!.start()
+      button.querySelector('span')!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+      expect(sent[0]).toMatchObject({
+        tag: 'button', rowLabel: '曲院风荷', box: { x: 10, y: 20 },
+      })
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
   it('extracts framework source through the composed adapters', () => {
     // The adapters are serialized into the same script; React's dev-server
     // attributes are the primary path and must reach the payload.

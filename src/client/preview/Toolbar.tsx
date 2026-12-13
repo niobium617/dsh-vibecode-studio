@@ -1,17 +1,6 @@
-/**
- * Preview toolbar (T025, Layout v2 U01).
- *
- * Two permanent rows only: a one-line status bar and the address row. Anything
- * else — viewport presets, open in browser, stop, restart and the target kind —
- * lives behind the "More" menu so the canvas keeps the space. The live status
- * line expands into a details popover (mode, frames, sequence, last error)
- * without pushing the canvas down.
- *
- * Every piece of state shown here comes from the session snapshot: kind, URL,
- * viewport and capabilities. The toolbar never guesses whether an action is
- * available; it disables what the snapshot does not advertise and lets the Host
- * validate again.
- */
+// Keep the preview controls on one row. Diagnostics and secondary tools open on demand.
+import { CounterClockwiseClockIcon, DotsHorizontalIcon, Link2Icon, ReloadIcon } from '@radix-ui/react-icons'
+import { setActiveTab } from '../shell/store'
 import * as React from 'react'
 import type { TargetKind, TargetViewport } from '../../contracts/target'
 import type {
@@ -31,6 +20,10 @@ export interface StageSize {
 }
 
 export interface ToolbarProps {
+  readonly queued?: number
+  readonly tools?: React.ReactNode
+  readonly inline?: boolean
+  onInlineChange?(): void
   readonly locale?: Locale
   readonly snapshot: PreviewSessionSnapshot | null
   readonly targets: readonly PreviewTargetSummary[]
@@ -72,56 +65,13 @@ function clampViewport(value: number): number {
 
 const rootStyle: React.CSSProperties = {
   position: 'relative',
-  display: 'grid',
-  gap: 6,
-  minWidth: 0,
-}
-
-const statusRowStyle: React.CSSProperties = {
   display: 'flex',
   alignItems: 'center',
-  gap: 6,
+  gap: 7,
   minWidth: 0,
-  minHeight: 24,
-}
-
-const statusButtonStyle: React.CSSProperties = {
-  display: 'flex',
-  alignItems: 'center',
-  gap: 6,
-  flex: 1,
-  minWidth: 0,
-  overflow: 'hidden',
-  whiteSpace: 'nowrap',
-  font: '12px/1.4 system-ui, sans-serif',
-  padding: '2px 4px',
-  border: 'none',
-  borderRadius: 4,
-  background: 'transparent',
-  color: 'inherit',
-  textAlign: 'left',
-  cursor: 'pointer',
-}
-
-function dotStyle(state: 'idle' | 'ready' | 'failed'): React.CSSProperties {
-  return {
-    flex: '0 0 auto',
-    width: 8,
-    height: 8,
-    borderRadius: '50%',
-    background:
-      state === 'ready'
-        ? 'var(--dsw-success-color, #2ea043)'
-        : state === 'failed'
-          ? 'var(--dsw-danger-color, #d14343)'
-          : 'var(--dsw-border-color, rgba(127, 127, 127, 0.6))',
-  }
-}
-
-const statusTextStyle: React.CSSProperties = {
-  overflow: 'hidden',
-  textOverflow: 'ellipsis',
-  whiteSpace: 'nowrap',
+  padding: '10px 12px',
+  borderBottom: '1px solid var(--dsw-border-color, rgba(127,127,127,.16))',
+  fontSize: 13,
 }
 
 /** T053: advisory "files changed" chip next to the ready label. */
@@ -139,35 +89,23 @@ const staleChipStyle: React.CSSProperties = {
 const addressRowStyle: React.CSSProperties = {
   display: 'flex',
   alignItems: 'center',
-  gap: 6,
   minWidth: 0,
+  flex: 1,
+  border: '1px solid var(--dsw-border-color, rgba(127,127,127,.26))',
+  borderRadius: 10,
+  height: 34,
+  padding: '0 2px',
 }
 
 const inputStyle: React.CSSProperties = {
-  flex: 1,
-  minWidth: 0,
-  font: 'inherit',
-  padding: '4px 6px',
-  border: '1px solid var(--dsw-border-color, rgba(127, 127, 127, 0.4))',
-  borderRadius: 4,
-  background: 'transparent',
-  color: 'inherit',
-}
-
-const buttonStyle: React.CSSProperties = {
-  flex: '0 0 auto',
-  font: 'inherit',
-  padding: '4px 10px',
-  border: '1px solid var(--dsw-border-color, rgba(127, 127, 127, 0.4))',
-  borderRadius: 4,
-  background: 'transparent',
-  color: 'inherit',
-  cursor: 'pointer',
+  flex: 1, minWidth: 0, font: 'inherit', border: 'none',
+  background: 'transparent', color: 'inherit', height: 28,
 }
 
 const iconButtonStyle: React.CSSProperties = {
-  ...buttonStyle,
-  padding: '4px 8px',
+  position: 'relative', display: 'grid', placeItems: 'center', width: 30, height: 30,
+  flexShrink: 0, padding: 0, borderRadius: 7, border: 'none', background: 'transparent',
+  color: 'inherit', cursor: 'pointer', font: 'inherit',
 }
 
 const popoverStyle: React.CSSProperties = {
@@ -175,16 +113,18 @@ const popoverStyle: React.CSSProperties = {
   top: 'calc(100% + 4px)',
   right: 0,
   zIndex: 20,
-  minWidth: 190,
+  minWidth: 210,
+  maxHeight: '70vh',
+  overflow: 'auto',
   maxWidth: 280,
   display: 'grid',
   gap: 4,
   padding: 8,
   border: '1px solid var(--dsw-border-color, rgba(127, 127, 127, 0.4))',
-  borderRadius: 6,
+  borderRadius: 12,
   background: 'var(--dsw-surface-color, Canvas)',
   color: 'var(--dsw-text-primary, CanvasText)',
-  boxShadow: '0 6px 20px rgba(0, 0, 0, 0.28)',
+  boxShadow: '0 6px 24px rgba(25, 37, 61, .14)',
   font: '12px/1.5 system-ui, sans-serif',
 }
 
@@ -252,6 +192,10 @@ function presetLabel(preset: Pick<TargetViewport, 'width' | 'height'>): string {
 }
 
 export function Toolbar({
+  tools,
+  queued = 0,
+  inline,
+  onInlineChange,
   locale,
   snapshot,
   targets,
@@ -281,11 +225,14 @@ export function Toolbar({
 
   const [detailsOpen, setDetailsOpen] = React.useState(false)
   const [menuOpen, setMenuOpen] = React.useState(false)
+  const detailsRef = React.useRef<HTMLDivElement | null>(null)
   const menuRef = React.useRef<HTMLDivElement | null>(null)
 
   React.useEffect(() => {
-    if (!menuOpen) return
+    if (!menuOpen && !detailsOpen) return
     const onPointerDown = (event: Event): void => {
+      if (event.target instanceof Element && !event.target.closest('[data-vibe-status]') &&
+          !detailsRef.current?.contains(event.target)) setDetailsOpen(false)
       const node = menuRef.current
       if (node !== null && event.target instanceof Node && !node.contains(event.target)) {
         setMenuOpen(false)
@@ -293,7 +240,7 @@ export function Toolbar({
     }
     document.addEventListener('pointerdown', onPointerDown)
     return () => document.removeEventListener('pointerdown', onPointerDown)
-  }, [menuOpen])
+  }, [menuOpen, detailsOpen])
 
   React.useEffect(() => {
     if (!ready) {
@@ -347,174 +294,231 @@ export function Toolbar({
 
   return (
     <div style={rootStyle}>
-      <div style={statusRowStyle}>
+      <form
+        style={addressRowStyle}
+        onSubmit={(event) => {
+          event.preventDefault()
+          onSubmit()
+        }}
+      >
         <button
           type="button"
           data-vibe-status="1"
           data-state={state}
           aria-expanded={detailsOpen}
           aria-controls="vibe-preview-details"
-          title={t('preview.status.details')}
-          style={statusButtonStyle}
+          aria-label={t('preview.status.details')}
+          title={stateLabel + (ready ? ' · ' + snapshot?.fps + ' fps' : '')}
+          style={iconButtonStyle}
           onClick={() => setDetailsOpen((value) => !value)}
         >
-          <span style={dotStyle(state)} aria-hidden="true" />
-          <span style={statusTextStyle}>
-            {stateLabel}
-            {ready ? ` · ${snapshot?.fps ?? 0} fps` : ''}
-          </span>
-          {ready && snapshot?.stale ? (
-            <span data-vibe-stale="1" title={t('preview.stale.hint')} style={staleChipStyle}>
-              {t('preview.stale.badge')}
-            </span>
-          ) : null}
+          <Link2Icon width={17} height={17} aria-hidden />
         </button>
-
-        <div ref={menuRef} style={{ position: 'relative', flex: '0 0 auto' }}>
-          <button
-            type="button"
-            data-vibe-more-toggle="1"
-            aria-expanded={menuOpen}
-            aria-controls="vibe-preview-more"
-            style={iconButtonStyle}
-            onClick={() => setMenuOpen((value) => !value)}
-          >
-            ⋯ {t('preview.more')}
+        <input
+          id="vibe-preview-url"
+          type="url"
+          aria-label={t('preview.url.label')}
+          value={url}
+          placeholder="http://127.0.0.1:4320"
+          spellCheck={false}
+          autoComplete="off"
+          disabled={disabled}
+          onChange={(event) => onUrlChange(event.target.value)}
+          style={inputStyle}
+        />
+        {!ready || url.trim() !== currentUrl ? (
+          <button type="submit" disabled={disabled}
+            style={{ ...iconButtonStyle, width: 'auto', paddingInline: 8, color: '#3668ee' }}>
+            {submitLabel}
           </button>
-          {menuOpen ? (
-            <div
-              id="vibe-preview-more"
-              role="menu"
-              aria-label={t('preview.more')}
-              data-vibe-more-menu="1"
-              style={popoverStyle}
-            >
-              <span style={menuLabelStyle}>
-                {t('preview.more.viewport')}
-                {snapshot?.viewport
-                  ? ` · ${presetLabel(snapshot.viewport)}`
-                  : ''}
-              </span>
-              <div style={presetRowStyle}>
-                {VIEWPORT_PRESETS.map((preset) => (
-                  <button
-                    key={presetLabel(preset)}
-                    type="button"
-                    role="menuitem"
-                    style={presetStyle}
-                    disabled={!ready || disabled}
-                    onClick={() => {
-                      onViewportChange(preset)
-                      closeMenu()
-                    }}
-                  >
-                    {presetLabel(preset)}
-                  </button>
-                ))}
+        ) : (
+          <button type="button" aria-label={t('preview.reload')} title={t('preview.reload')}
+            style={iconButtonStyle} disabled={disabled} onClick={onReload}>
+            <ReloadIcon width={16} height={16} aria-hidden />
+          </button>
+        )}
+      </form>
+      {ready && onPickToggle && (
+        <>
+          <span aria-hidden style={{ width: 1, height: 20, background: 'rgba(127,127,127,.24)', marginInline: 3 }} />
+          <PickToggle locale={locale} picking={picking} available={canPick}
+            disabled={disabled} onToggle={onPickToggle} />
+        </>
+      )}
+      <button type="button" data-vibe-history="1" style={iconButtonStyle}
+        aria-label={t('preview.history')} title={t('preview.history')}
+        onClick={() => setActiveTab('annotations')}>
+        <CounterClockwiseClockIcon width={18} height={18} aria-hidden />
+        {queued > 0 && <span data-vibe-annotation-count={queued} style={{
+          position: 'absolute', top: -3, right: -3, paddingInline: 4, borderRadius: 10,
+          background: '#3266ee', color: 'white', fontSize: 10,
+        }}>{queued}</span>}
+      </button>
+      {ready && snapshot?.stale && (
+        <button type="button" data-vibe-stale="1" title={t('preview.stale.hint')}
+          disabled={disabled} onClick={onReload} style={staleChipStyle}>{t('preview.stale.badge')}</button>
+      )}
+      <div ref={menuRef} style={{ position: 'relative', flex: '0 0 auto' }}>
+        <button
+          type="button"
+          data-vibe-more-toggle="1"
+          title={t('preview.more')}
+          aria-label={t('preview.more')}
+          aria-expanded={menuOpen}
+          aria-controls="vibe-preview-more"
+          style={iconButtonStyle}
+          onClick={() => { setDetailsOpen(false); setMenuOpen((value) => !value) }}
+        >
+          <DotsHorizontalIcon width={19} height={19} aria-hidden />
+        </button>
+        {menuOpen ? (
+          <div
+            id="vibe-preview-more"
+            role="menu"
+            aria-label={t('preview.more')}
+            data-vibe-more-menu="1"
+            style={popoverStyle}
+          >
+            {onInlineChange && <button type="button" role="menuitemcheckbox"
+              aria-checked={inline} data-vibe-inline="1" style={menuItemStyle}
+              onClick={() => { onInlineChange(); closeMenu() }}>
+              {inline ? '✓ ' : ''}{t('preview.inline')}
+            </button>}
+            {(['api', 'settings'] as const).map((tab) => (
+              <button key={tab} type="button" role="menuitem" style={menuItemStyle}
+                onClick={() => { closeMenu(); setActiveTab(tab) }}>
+                {t(tab === 'api' ? 'tab.api' : 'tab.settings')}
+              </button>
+            ))}
+            {tools && <div onClick={closeMenu}>{tools}</div>}
+            <div style={dividerStyle} />
+            <span style={menuLabelStyle}>
+              {t('preview.more.viewport')}
+              {snapshot?.viewport
+                ? ` · ${presetLabel(snapshot.viewport)}`
+                : ''}
+            </span>
+            <div style={presetRowStyle}>
+              {VIEWPORT_PRESETS.map((preset) => (
                 <button
+                  key={presetLabel(preset)}
                   type="button"
                   role="menuitem"
                   style={presetStyle}
-                  disabled={!ready || disabled || adaptiveSize === null}
-                  title={
-                    adaptiveSize === null
-                      ? t('preview.more.adaptive')
-                      : presetLabel(adaptiveSize)
-                  }
+                  disabled={!ready || disabled}
                   onClick={() => {
-                    if (adaptiveSize !== null) onViewportChange(adaptiveSize)
+                    onViewportChange(preset)
                     closeMenu()
                   }}
                 >
-                  {t('preview.more.adaptive')}
+                  {presetLabel(preset)}
                 </button>
-              </div>
-
-              <div style={dividerStyle} />
-
+              ))}
               <button
                 type="button"
                 role="menuitem"
-                style={menuItemStyle}
-                disabled={!canOpenExternal || disabled}
-                title={canOpenExternal ? currentUrl : t('preview.openExternal.localOnly')}
+                style={presetStyle}
+                disabled={!ready || disabled || adaptiveSize === null}
+                title={
+                  adaptiveSize === null
+                    ? t('preview.more.adaptive')
+                    : presetLabel(adaptiveSize)
+                }
                 onClick={() => {
-                  onOpenExternal()
+                  if (adaptiveSize !== null) onViewportChange(adaptiveSize)
                   closeMenu()
                 }}
               >
-                {t('preview.openExternal')}
+                {t('preview.more.adaptive')}
               </button>
-              <button
-                type="button"
-                role="menuitem"
-                style={menuItemStyle}
-                disabled={!ready || disabled}
-                onClick={() => {
-                  onStop()
-                  closeMenu()
-                }}
-              >
-                {busy === 'stop' ? t('preview.stop.busy') : t('preview.stop')}
-              </button>
-              {failed ? (
-                <button
-                  type="button"
-                  role="menuitem"
-                  style={menuItemStyle}
-                  disabled={disabled}
-                  onClick={() => {
-                    onSubmit()
-                    closeMenu()
-                  }}
-                >
-                  {busy === 'start' ? t('preview.restart.busy') : t('preview.restart')}
-                </button>
-              ) : null}
-
-              {targetOptions.length > 1 ? (
-                <>
-                  <div style={dividerStyle} />
-                  <label style={menuLabelStyle} htmlFor="vibe-preview-target">
-                    {t('preview.more.target')}
-                  </label>
-                  <select
-                    id="vibe-preview-target"
-                    value={kind}
-                    disabled={ready || disabled}
-                    style={menuItemStyle}
-                    onChange={(event) => {
-                      const match = targetOptions.find(
-                        (target) => target.kind === event.target.value,
-                      )
-                      if (match) onKindChange(match.kind)
-                      closeMenu()
-                    }}
-                  >
-                    {targetOptions.map((target) => (
-                      <option key={target.kind} value={target.kind}>
-                        {t(`preview.target.${target.kind}`) ===
-                        `preview.target.${target.kind}`
-                          ? target.kind
-                          : t(`preview.target.${target.kind}`)}
-                      </option>
-                    ))}
-                  </select>
-                </>
-              ) : null}
             </div>
-          ) : null}
-        </div>
+
+            <div style={dividerStyle} />
+
+            <button
+              type="button"
+              role="menuitem"
+              style={menuItemStyle}
+              disabled={!canOpenExternal || disabled}
+              title={canOpenExternal ? currentUrl : t('preview.openExternal.localOnly')}
+              onClick={() => {
+                onOpenExternal()
+                closeMenu()
+              }}
+            >
+              {t('preview.openExternal')}
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              style={menuItemStyle}
+              disabled={!ready || disabled}
+              onClick={() => {
+                onStop()
+                closeMenu()
+              }}
+            >
+              {busy === 'stop' ? t('preview.stop.busy') : t('preview.stop')}
+            </button>
+            {failed ? (
+              <button
+                type="button"
+                role="menuitem"
+                style={menuItemStyle}
+                disabled={disabled}
+                onClick={() => {
+                  onSubmit()
+                  closeMenu()
+                }}
+              >
+                {busy === 'start' ? t('preview.restart.busy') : t('preview.restart')}
+              </button>
+            ) : null}
+
+            {targetOptions.length > 1 ? (
+              <>
+                <div style={dividerStyle} />
+                <label style={menuLabelStyle} htmlFor="vibe-preview-target">
+                  {t('preview.more.target')}
+                </label>
+                <select
+                  id="vibe-preview-target"
+                  value={kind}
+                  disabled={ready || disabled}
+                  style={menuItemStyle}
+                  onChange={(event) => {
+                    const match = targetOptions.find(
+                      (target) => target.kind === event.target.value,
+                    )
+                    if (match) onKindChange(match.kind)
+                    closeMenu()
+                  }}
+                >
+                  {targetOptions.map((target) => (
+                    <option key={target.kind} value={target.kind}>
+                      {t(`preview.target.${target.kind}`) ===
+                      `preview.target.${target.kind}`
+                        ? target.kind
+                        : t(`preview.target.${target.kind}`)}
+                    </option>
+                  ))}
+                </select>
+              </>
+            ) : null}
+          </div>
+        ) : null}
       </div>
 
       {detailsOpen ? (
         <div
+          ref={detailsRef}
           id="vibe-preview-details"
           role="group"
           aria-label={t('preview.details.title')}
           data-vibe-status-details="1"
           style={detailsPopoverStyle}
         >
+          <strong>{stateLabel}{ready ? ' · ' + snapshot?.fps + ' fps' : ''}</strong>
           <div style={detailRowStyle}>
             <span style={menuLabelStyle}>{t('preview.details.mode')}</span>
             <span style={detailValueStyle}>{modeLabel}</span>
@@ -537,51 +541,6 @@ export function Toolbar({
           ) : null}
         </div>
       ) : null}
-
-      <form
-        style={addressRowStyle}
-        onSubmit={(event) => {
-          event.preventDefault()
-          onSubmit()
-        }}
-      >
-        <input
-          id="vibe-preview-url"
-          type="url"
-          aria-label={t('preview.url.label')}
-          value={url}
-          placeholder="http://127.0.0.1:4320"
-          spellCheck={false}
-          autoComplete="off"
-          disabled={disabled}
-          onChange={(event) => onUrlChange(event.target.value)}
-          style={inputStyle}
-        />
-        <button type="submit" style={buttonStyle} disabled={disabled}>
-          {submitLabel}
-        </button>
-        {ready && onPickToggle ? (
-          <PickToggle
-            locale={locale}
-            picking={picking}
-            available={canPick}
-            disabled={disabled}
-            onToggle={onPickToggle}
-          />
-        ) : null}
-        {ready ? (
-          <button
-            type="button"
-            aria-label={t('preview.reload')}
-            title={t('preview.reload')}
-            style={iconButtonStyle}
-            disabled={disabled}
-            onClick={onReload}
-          >
-            {busy === 'reload' ? '…' : '↻'}
-          </button>
-        ) : null}
-      </form>
     </div>
   )
 }

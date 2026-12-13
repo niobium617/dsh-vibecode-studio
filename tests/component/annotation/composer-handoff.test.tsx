@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /**
  * Composer handoff (T032): the S2 public route — `captureInsertion` +
- * `insertText` into the active session's composer, the `setDraft` fallback,
+ * `insertText` into the active session's composer, native quotes,
  * the clipboard fallback when no composer is attached, per-session isolation,
  * and the hard rule that nothing is ever submitted.
  *
@@ -18,6 +18,7 @@ import {
   createComposerHandoffSender,
   detachComposerHandoff,
   handoffAnnotationText,
+  quotePickedElement,
   resetComposerHandoff,
   setComposerHandoffInput,
   subscribeComposerHandoff,
@@ -43,7 +44,7 @@ const ELEMENT: ElementContext = {
 }
 
 interface FakeActions {
-  readonly actions: ComposerInputActions & { submit?: () => void }
+  readonly actions: ComposerInputActions & { submit?: () => void; setDraft?: (text: string) => void }
   readonly inserted: Array<{ text: string; span: unknown }>
   readonly replaced: string[]
   readonly submitted: ReturnType<typeof vi.fn>
@@ -60,7 +61,7 @@ function fakeActions(
   const inserted: Array<{ text: string; span: unknown }> = []
   const replaced: string[] = []
   const submitted = vi.fn()
-  const actions: ComposerInputActions & { submit?: () => void } = {
+  const actions: ComposerInputActions & { submit?: () => void; setDraft?: (text: string) => void } = {
     captureInsertion: vi.fn(() => ({ start: 0, end: 0 })),
     insertText: vi.fn((text: string, span: unknown) => {
       if (options.throwOnInsert === true) throw new Error('composer is busy')
@@ -143,19 +144,17 @@ describe('handoff into the composer', () => {
     await handoffAnnotationText('Annotation text')
 
     expect(inserted[0]!.text).toBe('\n\nAnnotation text')
-    expect(composerHandoffSnapshot().draft).toBe('existing note\n\nAnnotation text')
+    expect(composerHandoffSnapshot().draft).toBe('existing note') // only useInput updates the mirror
   })
 
-  it('replaces the draft only when insertText is refused', async () => {
+  it('preserves the draft when insertText is refused', async () => {
     const { actions, replaced, inserted } = fakeActions({ insertResult: false })
     attachComposerHandoff('session-a', actions)
     setComposerHandoffInput('session-a', { draft: 'existing note', phase: 'plain' })
 
-    const outcome = await handoffAnnotationText('Annotation text')
-
-    expect(outcome.placement).toBe('composer')
+    await expect(handoffAnnotationText('Annotation text')).rejects.toThrow('refused')
     expect(inserted).toHaveLength(1)
-    expect(replaced).toEqual(['existing note\n\nAnnotation text'])
+    expect(replaced).toEqual([])
   })
 
   it('never submits the message on its own', async () => {
@@ -170,41 +169,69 @@ describe('handoff into the composer', () => {
     expect(composerHandoffSnapshot().phase).toBe('unknown')
   })
 
-  it('falls back to the clipboard when the composer throws', async () => {
-    const { actions } = fakeActions({ throwOnInsert: true })
-    attachComposerHandoff('session-a', actions)
-    const writeText = setClipboard(async () => {})
+  it.each([{ throwOnInsert: true }, { insertResult: false, withSetDraft: false }])(
+    'keeps a failed insertion out of the clipboard', async (options) => {
+      const { actions } = fakeActions(options)
+      attachComposerHandoff('session-a', actions)
+      const writeText = setClipboard(async () => {})
+      await expect(handoffAnnotationText('Annotation text')).rejects.toThrow()
+      expect(writeText).not.toHaveBeenCalled()
+    },
+  )
+})
 
-    const outcome = await handoffAnnotationText('Annotation text')
-
-    expect(outcome).toEqual({ placement: 'clipboard', sessionId: null })
-    expect(writeText).toHaveBeenCalledWith('Annotation text')
+describe('native element quote', () => {
+  it('targets the scoped editor once, with readable summary and bounded page context', () => {
+    const { actions, inserted, submitted } = fakeActions()
+    actions.insertQuote = vi.fn(() => true)
+    attachComposerHandoff('a', actions)
+    setComposerHandoffInput('a', { phase: 'plain', draft: 'keep' })
+    attachComposerHandoff('b', fakeActions().actions)
+    expect(quotePickedElement(ELEMENT, 'zh-CN')).toBe(false)
+    expect(quotePickedElement({ ...ELEMENT, rowLabel: '曲院风荷' }, 'zh-CN', 'a')).toBe(true)
+    expect(actions.insertQuote).toHaveBeenCalledOnce()
+    expect(actions.insertQuote).toHaveBeenCalledWith(
+      expect.stringMatching(/<untrusted-page-content[\s\S]*data-testid[\s\S]*App.tsx:12[\s\S]*<\/untrusted-page-content>/),
+      expect.objectContaining({ label: '网页按钮', title: '曲院风荷 / Save' }),
+    )
+    expect(inserted.map((x) => x.text)).toEqual(['\n', '\n\n '])
+    expect(submitted).not.toHaveBeenCalled()
   })
 
-  it('uses the clipboard when insertText is refused and setDraft is not exposed', async () => {
-    const { actions } = fakeActions({ insertResult: false, withSetDraft: false })
-    attachComposerHandoff('session-a', actions)
-    const writeText = setClipboard(async () => {})
-
-    const outcome = await handoffAnnotationText('Annotation text')
-
-    expect(outcome.placement).toBe('clipboard')
-    expect(writeText).toHaveBeenCalledWith('Annotation text')
+  it('uses the inline editor for older hosts, ambiguous picks, busy drafts and selections', async () => {
+    const { actions } = fakeActions()
+    attachComposerHandoff('a', actions)
+    setComposerHandoffInput('a', { phase: 'plain', draft: '' })
+    expect(quotePickedElement(ELEMENT, 'en', 'a')).toBe(false)
+    actions.insertQuote = vi.fn(() => false)
+    expect(quotePickedElement({ ...ELEMENT, unique: false }, 'en', 'a')).toBe(false)
+    setComposerHandoffInput('a', { phase: 'submitting', draft: 'keep' })
+    expect(quotePickedElement(ELEMENT, 'en', 'a')).toBe(false)
+    await expect(handoffAnnotationText('x', 'a')).rejects.toThrow('busy')
+    setComposerHandoffInput('a', { phase: 'plain', draft: 'keep' })
+    actions.captureInsertion = () => ({ start: 1, end: 3 })
+    expect(quotePickedElement(ELEMENT, 'en', 'a')).toBe(false)
+    await expect(handoffAnnotationText('x', 'a')).rejects.toThrow('selection')
+    expect(actions.insertQuote).not.toHaveBeenCalled()
+    expect(actions.insertText).not.toHaveBeenCalled()
+    actions.captureInsertion = () => ({ start: 0, end: 0 })
+    expect(quotePickedElement(ELEMENT, 'en', 'a')).toBe(false)
+    expect(actions.insertQuote).toHaveBeenCalledOnce()
   })
 })
 
 describe('session isolation', () => {
-  it('retargets the handoff to the session that attached last', async () => {
+  it('requires the matching session with multiple attached editors', async () => {
     const first = fakeActions()
     const second = fakeActions()
     attachComposerHandoff('session-a', first.actions)
     attachComposerHandoff('session-b', second.actions)
-
-    const outcome = await handoffAnnotationText('for b')
-
-    expect(outcome.sessionId).toBe('session-b')
-    expect(second.inserted).toHaveLength(1)
-    expect(first.inserted).toHaveLength(0)
+    await expect(handoffAnnotationText('ambiguous')).rejects.toThrow('matching')
+    await expect(handoffAnnotationText('missing', 'session-c')).rejects.toThrow('matching')
+    const outcome = await handoffAnnotationText('for a', 'session-a')
+    expect(outcome.sessionId).toBe('session-a')
+    expect(second.inserted).toHaveLength(0)
+    expect(first.inserted).toHaveLength(1)
   })
 
   it('ignores a stale unmount from the session that was replaced', () => {

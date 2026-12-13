@@ -263,7 +263,7 @@ describe('AnnotationHistory notices (U02)', () => {
       await screen.findAllByText('Reopened in the queue above. Nothing was sent.'),
     ).toHaveLength(2)
 
-    fireEvent.click(screen.getByRole('button', { name: 'Send to chat' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Add to draft' }))
 
     await waitFor(() => {
       expect(

@@ -206,6 +206,8 @@ function sourceText(element: ElementContext): string {
 function elementText(element: ElementContext): string {
   return [
     `selector: ${element.selector}${element.unique ? '' : ' (not unique)'}`,
+    `source: ${sourceText(element)}`,
+    ...(element.rowLabel ? ['row: ' + element.rowLabel] : []),
     `tag: ${element.tag}`,
     `id: ${element.id ?? 'none'}`,
     `classes: ${element.classes.join(' ') || 'none'}`,
@@ -215,8 +217,14 @@ function elementText(element: ElementContext): string {
     `html: ${truncateUtf8(element.html, DOM_SNIPPET_BYTES)}`,
     `box: ${element.box.x},${element.box.y} ${element.box.width}x${element.box.height}`,
     `visible: ${element.visible}`,
-    `source: ${sourceText(element)}`,
   ].join('\n')
+}
+
+export function renderElementQuote(element: ElementContext): string {
+  return wrapUntrustedPageContent(elementText(element), {
+    maxContentBytes: DOM_SNIPPET_BYTES,
+    source: 'element-context',
+  })
 }
 
 /**

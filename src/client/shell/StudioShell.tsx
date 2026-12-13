@@ -78,17 +78,18 @@ const previewPanelStyle: React.CSSProperties = {
 
 export interface StudioShellProps {
   /** Override the detected locale (tests); the client passes nothing. */
+  readonly sessionId?: string
   readonly locale?: Locale
 }
 
-export function StudioShell({ locale }: StudioShellProps): React.ReactElement {
+export function StudioShell({ locale, sessionId }: StudioShellProps): React.ReactElement {
   const activeLocale = locale ?? browserLocale()
   const t = React.useMemo(() => createTranslator(activeLocale), [activeLocale])
   const { activeTab } = useShellState()
   const queuedAnnotations = useAnnotationQueue()
   // T032: sending lands in the active chat draft (or the clipboard when no
   // composer is attached); the queue reports which one.
-  const handoff = React.useMemo(() => createComposerHandoffSender(activeLocale), [activeLocale])
+  const handoff = React.useMemo(() => createComposerHandoffSender(activeLocale, sessionId), [activeLocale, sessionId])
   const current =
     STUDIO_TAB_DEFINITIONS.find((tab) => tab.id === activeTab) ??
     STUDIO_TAB_DEFINITIONS.find((tab) => tab.id === DEFAULT_TAB)!
@@ -104,8 +105,8 @@ export function StudioShell({ locale }: StudioShellProps): React.ReactElement {
   }, [])
 
   return (
-    <div data-vibe-shell="1" style={rootStyle}>
-      <div role="tablist" aria-label={t('shell.title')} style={tabListStyle}>
+    <div data-vibe-shell="1" style={current.id === 'preview' ? { ...rootStyle, gridTemplateRows: 'minmax(0, 1fr)' } : rootStyle}>
+      {current.id !== 'preview' && <div role="tablist" aria-label={t('shell.title')} style={tabListStyle}>
         {STUDIO_TAB_DEFINITIONS.map((tab) => {
           const selected = tab.id === activeTab
           return (
@@ -128,19 +129,20 @@ export function StudioShell({ locale }: StudioShellProps): React.ReactElement {
             </button>
           )
         })}
-      </div>
+      </div>}
 
       <section
-        role="tabpanel"
+        role={current.id === 'preview' ? 'region' : 'tabpanel'}
+        aria-label={current.id === 'preview' ? t('tab.preview') : undefined}
         id={panelId}
-        aria-labelledby={`vibe-studio-tab-${current.id}`}
+        aria-labelledby={current.id === 'preview' ? undefined : `vibe-studio-tab-${current.id}`}
         style={current.id === 'preview' ? previewPanelStyle : panelStyle}
       >
         <ShellErrorBoundary key={current.id} locale={activeLocale}>
           {current.id === 'settings' ? (
             <SettingsPage locale={activeLocale} />
           ) : current.id === 'preview' ? (
-            <PreviewPage locale={activeLocale} send={handoff} />
+            <PreviewPage sessionId={sessionId} queued={queuedAnnotations.length} locale={activeLocale} send={handoff} />
           ) : current.id === 'annotations' ? (
             <>
               <AnnotationQueue locale={activeLocale} send={handoff} persist={persistAnnotation} />

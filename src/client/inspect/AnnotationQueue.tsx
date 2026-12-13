@@ -46,6 +46,7 @@ export function newAnnotationId(now: number = Date.now()): string {
 }
 
 export interface NewElementAnnotation {
+  readonly sessionId?: Annotation['sessionId']
   readonly targetId: string
   readonly comment: string
   readonly element: ElementContext
@@ -57,6 +58,7 @@ export function createElementAnnotation(input: NewElementAnnotation): Annotation
   return {
     id: input.id ?? newAnnotationId(),
     targetId: asTargetId(input.targetId),
+    ...(input.sessionId ? { sessionId: input.sessionId } : {}),
     createdAt: input.createdAt ?? new Date().toISOString(),
     source: 'element',
     comment: input.comment.trim(),

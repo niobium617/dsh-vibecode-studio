@@ -149,8 +149,8 @@ export function installVibePicker(
   function boxOf(element: Element): ElementBox {
     const rect = element.getBoundingClientRect()
     return {
-      x: Math.round(rect.left + window.scrollX),
-      y: Math.round(rect.top + window.scrollY),
+      x: Math.round(rect.left),
+      y: Math.round(rect.top),
       width: Math.round(rect.width),
       height: Math.round(rect.height),
     }
@@ -219,6 +219,8 @@ export function installVibePicker(
     }
     if (!target) target = deepElementFromPoint(event.clientX, event.clientY)
     if (!target || target === document.documentElement) return
+    // Labels and icons inside the same button refer to that button.
+    target = target.closest('button, [role="button"]') ?? target
     const result = select(target)
     const classes: string[] = []
     for (const className of Array.from(target.classList)) {
@@ -256,8 +258,20 @@ export function installVibePicker(
     } catch {
       // Keep `null`.
     }
+    let rowLabel = ''
+    try {
+      const row = target.closest('li, article, tr, [role="listitem"], [role="row"]')
+      const heading = row?.querySelector('h1,h2,h3,h4,h5,h6,[role="heading"],th,[role="rowheader"]')
+      if (heading instanceof HTMLElement && !target.contains(heading) &&
+          !heading.contains(target) && !heading.closest('[hidden],[aria-hidden="true"]')) {
+        rowLabel = heading.innerText?.trim().replace(/\s+/gu, ' ').slice(0, 40) ?? ''
+      }
+    } catch {
+      // Optional label only. The target's own accessible name is still valid.
+    }
     report({
       kind: 'pick',
+      rowLabel: rowLabel || undefined,
       alt: event.altKey === true,
       selector: result.selector,
       unique: result.unique === true,
@@ -449,6 +463,7 @@ export function normalizePickedElement(value: Record<string, unknown>): ElementC
     height: Math.max(0, clampCoordinate(rawBox.height)),
   }
   const accessibility = normalizeAccessibility(value)
+  const rowLabel = shortString(value.rowLabel, 40)
   return {
     selector,
     unique: value.unique === true,
@@ -457,6 +472,7 @@ export function normalizePickedElement(value: Record<string, unknown>): ElementC
     classes,
     role: accessibility.role,
     name: accessibility.name,
+    ...(rowLabel ? { rowLabel } : {}),
     text: normalizeElementText(value.text),
     html: normalizeDomSnippet(value.html),
     visible: normalizeVisibility(value.visible),
@@ -505,6 +521,7 @@ export function createPreviewPicker(options: PreviewPickerOptions): PreviewPicke
     }
     if (!isRecord(parsed)) return
     if (parsed.kind === 'cancel') {
+      pick = null
       activeNow = false
       seq += 1
       ts = now()

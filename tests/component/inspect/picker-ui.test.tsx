@@ -117,7 +117,7 @@ async function advance(ms: number): Promise<void> {
 }
 
 function toggleButton(): HTMLButtonElement {
-  return screen.getByRole('button', { name: /Pick element|Stop picking/ }) as HTMLButtonElement
+  return screen.getByRole('button', { name: /Pick to edit|Cancel/ }) as HTMLButtonElement
 }
 
 beforeEach(() => {
@@ -135,17 +135,17 @@ describe('PickToggle', () => {
     render(
       <PickToggle locale="en" picking={false} available={true} onToggle={() => {}} />,
     )
-    const button = screen.getByRole('button', { name: 'Pick element' })
+    const button = screen.getByRole('button', { name: 'Pick to edit' })
     expect(button.getAttribute('aria-pressed')).toBe('false')
-    expect(button.getAttribute('title')).toContain('Alt+Click')
+    expect(button.getAttribute('title')).toContain('Alt+click')
 
     cleanup()
     render(<PickToggle locale="en" picking={true} available={true} onToggle={() => {}} />)
-    expect(screen.getByRole('button', { name: 'Stop picking' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeTruthy()
 
     cleanup()
     render(<PickToggle locale="en" picking={false} available={false} onToggle={() => {}} />)
-    const unavailable = screen.getByRole('button', { name: 'Pick element' }) as HTMLButtonElement
+    const unavailable = screen.getByRole('button', { name: 'Pick to edit' }) as HTMLButtonElement
     expect(unavailable.disabled).toBe(true)
     expect(unavailable.getAttribute('title')).toContain('unavailable')
   })

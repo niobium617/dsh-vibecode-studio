@@ -299,7 +299,7 @@ describe('createPreviewPicker', () => {
     expect(picker.snapshot().seq).toBe(1)
   })
 
-  it('treats cancel as a state change without dropping the last pick', async () => {
+  it('treats cancel as a state change that drops the last pick', async () => {
     const fake = fakePage()
     const picker = createPreviewPicker({ page: fake.page })
     await picker.install()
@@ -311,7 +311,7 @@ describe('createPreviewPicker', () => {
 
     const state = picker.snapshot()
     expect(state).toMatchObject({ active: false, seq: 2 })
-    expect(state.pick?.selector).toBe('#save')
+    expect(state.pick).toBeNull()
   })
 
   it('wraps Esc cancel and navigation reset around the page overlay', async () => {

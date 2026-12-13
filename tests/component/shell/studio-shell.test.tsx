@@ -25,21 +25,14 @@ function tabNames(): (string | null)[] {
 }
 
 describe('StudioShell', () => {
-  it('renders all internal tabs with Preview selected and no repeated header', () => {
+  it('renders a focused preview and no repeated header', () => {
     render(<StudioShell locale="en" />)
 
     // DSH labels the pane itself; an in-pane title/subtitle would repeat it.
     expect(screen.queryByRole('heading')).toBeNull()
     expect(screen.queryByText('Preview, inspect and annotate the running app')).toBeNull()
-    expect(tabNames()).toEqual(['Preview', 'Inspect', 'Annotations', 'API', 'Settings'])
-
-    const selected = shellTabs().filter(
-      (tab) => tab.getAttribute('aria-selected') === 'true',
-    )
-    expect(selected).toHaveLength(1)
-    expect(selected[0]?.textContent).toBe('Preview')
-
-    expect(screen.getByRole('tabpanel').id).toBe('vibe-studio-panel-preview')
+    expect(screen.queryByRole('tablist')).toBeNull()
+    expect(screen.getByRole('region').id).toBe('vibe-studio-panel-preview')
     expect(screen.getByLabelText('Preview URL')).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Start' })).toBeTruthy()
   })
@@ -47,20 +40,17 @@ describe('StudioShell', () => {
   it('switches internal pages and updates the panel', () => {
     render(<StudioShell locale="en" />)
 
-    fireEvent.click(screen.getByRole('tab', { name: 'Inspect' }))
-
-    expect(screen.getByRole('tab', { name: 'Inspect' }).getAttribute('aria-selected')).toBe(
-      'true',
-    )
-    expect(screen.getByRole('tabpanel').id).toBe('vibe-studio-panel-inspect')
-    expect(
-      screen.getByText('Pick an element in the preview to inspect its source.'),
-    ).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'More' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Settings' }))
+    expect(tabNames()).toEqual(['Preview', 'Annotations', 'API', 'Settings'])
+    expect(screen.getByRole('tabpanel').id).toBe('vibe-studio-panel-settings')
+    fireEvent.click(screen.getByRole('tab', { name: 'Preview' }))
+    expect(screen.getByLabelText('Preview URL')).toBeTruthy()
   })
 
   it('keeps the selected page after the pane unmounts and remounts', () => {
     const first = render(<StudioShell locale="en" />)
-    fireEvent.click(screen.getByRole('tab', { name: 'Annotations' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Annotations and history' }))
     first.unmount()
 
     render(<StudioShell locale="en" />)
@@ -75,7 +65,7 @@ describe('StudioShell', () => {
     render(<StudioShell locale="zh-CN" />)
 
     expect(screen.queryByText('预览、检查并标注正在运行的应用')).toBeNull()
-    expect(tabNames()).toEqual(['预览', '检查', '标注', 'API', '设置'])
+    expect(screen.getByRole('button', { name: '批注与历史' })).toBeTruthy()
     expect(screen.getByLabelText('预览地址')).toBeTruthy()
   })
 })

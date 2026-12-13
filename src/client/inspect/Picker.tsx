@@ -11,6 +11,7 @@
  * that cancelled the mode itself (Esc) or a navigation that reset it is
  * reflected without the panel guessing.
  */
+import { CursorArrowIcon, Cross2Icon } from '@radix-ui/react-icons'
 import * as React from 'react'
 import type { ElementContext } from '../../contracts/inspect'
 import {
@@ -54,6 +55,7 @@ export interface PickerOptions {
 }
 
 export interface PickerState {
+  readonly seq: number | null
   readonly picking: boolean
   readonly busy: boolean
   /** The last pick, until it is dismissed; null when there is none to show. */
@@ -83,7 +85,7 @@ export function usePicker({
 
   const apply = React.useCallback((next: PickSnapshot | null): void => {
     activeRef.current = next?.active === true
-    setState(next)
+    setState((prev) => prev && next && prev.seq > next.seq ? prev : next)
   }, [])
 
   React.useEffect(() => {
@@ -107,7 +109,7 @@ export function usePicker({
     const tick = async (): Promise<void> => {
       try {
         const next = await source.status()
-        if (!cancelled) apply(next)
+        if (!cancelled && !busyRef.current) apply(next)
       } catch {
         // A reloading Host answers `unsupported`; the next tick retries.
       }
@@ -161,6 +163,7 @@ export function usePicker({
   const pick = state !== null && state.seq > dismissedSeq ? state.pick : null
 
   return {
+    seq: state?.seq ?? null,
     picking: state?.active === true,
     busy,
     pick,
@@ -169,23 +172,12 @@ export function usePicker({
   }
 }
 
-const toggleBaseStyle: React.CSSProperties = {
-  flex: '0 0 auto',
-  font: 'inherit',
-  padding: '4px 8px',
-  border: '1px solid var(--dsw-border-color, rgba(127, 127, 127, 0.4))',
-  borderRadius: 4,
-  background: 'transparent',
-  color: 'inherit',
-  cursor: 'pointer',
-}
-
 function toggleStyle(picking: boolean): React.CSSProperties {
-  if (!picking) return toggleBaseStyle
   return {
-    ...toggleBaseStyle,
-    borderColor: 'var(--dsw-accent-color, #3b82f6)',
-    background: 'rgba(59, 130, 246, 0.18)',
+    display: 'flex', alignItems: 'center', gap: 5, flexShrink: 0, height: 34,
+    font: 'inherit', fontWeight: 600, paddingInline: 10, border: 'none',
+    borderRadius: 9, background: picking ? '#3065ed' : 'rgba(64,114,255,.10)',
+    color: picking ? '#fff' : 'light-dark(#2659de, #9bbcff)', cursor: 'pointer',
   }
 }
 
@@ -218,7 +210,8 @@ export function PickToggle({
       style={toggleStyle(picking)}
       onClick={onToggle}
     >
-      {picking ? '✕' : '⌖'}
+      {picking ? <Cross2Icon aria-hidden /> : <CursorArrowIcon width={17} height={17} aria-hidden />}
+      {label}
     </button>
   )
 }

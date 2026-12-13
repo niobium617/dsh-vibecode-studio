@@ -58,7 +58,7 @@ afterEach(() => {
 describe('StudioShell × annotation queue', () => {
   it('shows the guiding empty state on the Annotations tab', () => {
     render(<StudioShell locale="en" />)
-    fireEvent.click(screen.getByRole('tab', { name: 'Annotations' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Annotations and history' }))
     expect(screen.getByRole('tabpanel').id).toBe('vibe-studio-panel-annotations')
     expect(screen.getByText('No annotations yet')).toBeTruthy()
   })
@@ -67,12 +67,12 @@ describe('StudioShell × annotation queue', () => {
     queueOne('这按钮太靠右了')
     render(<StudioShell locale="en" />)
 
-    const tab = screen.getByRole('tab', { name: 'Annotations' })
-    expect(tab.getAttribute('aria-selected')).toBe('false')
+    const tab = screen.getByRole('button', { name: 'Annotations and history' })
+    expect(tab.getAttribute('aria-label')).toBe('Annotations and history')
     expect(document.querySelector('[data-vibe-annotation-count="1"]')?.textContent).toBe('1')
 
     fireEvent.click(tab)
     expect(screen.getByText('这按钮太靠右了')).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'Send to chat' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Add to draft' })).toBeTruthy()
   })
 })

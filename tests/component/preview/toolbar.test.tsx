@@ -73,7 +73,7 @@ describe('preview toolbar (U01 layout v2)', () => {
 
     const status = document.querySelector('[data-vibe-status]')
     expect(status?.getAttribute('data-state')).toBe('idle')
-    expect(status?.textContent).toContain('Idle')
+    expect(status?.getAttribute("title")).toContain('Idle')
     expect(screen.getByLabelText('Preview URL')).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Start' })).toBeTruthy()
 
@@ -109,14 +109,14 @@ describe('preview toolbar (U01 layout v2)', () => {
 
     const status = document.querySelector('[data-vibe-status]')
     expect(status?.getAttribute('data-state')).toBe('ready')
-    expect(status?.textContent).toContain('Live · 15 fps')
+    expect(status?.getAttribute("title")).toContain('Live · 15 fps')
 
     fireEvent.change(screen.getByLabelText('Preview URL'), {
       target: { value: 'http://localhost:5173/' },
     })
     expect(handlers.onUrlChange).toHaveBeenCalledWith('http://localhost:5173/')
 
-    fireEvent.click(screen.getByRole('button', { name: 'Go' }))
+    fireEvent.submit(screen.getByLabelText('Preview URL').closest('form')!)
     expect(handlers.onSubmit).toHaveBeenCalledTimes(1)
 
     fireEvent.click(screen.getByRole('button', { name: 'Reload' }))
@@ -259,7 +259,7 @@ describe('preview toolbar (U01 layout v2)', () => {
 
     const status = document.querySelector('[data-vibe-status]')
     expect(status?.getAttribute('data-state')).toBe('failed')
-    expect(status?.textContent).toContain('Failed')
+    expect(status?.getAttribute("title")).toContain('Failed')
     expect(screen.queryByRole('button', { name: 'Reload' })).toBeNull()
     expect(screen.getByRole('button', { name: 'Start' })).toHaveProperty('disabled', false)
 
@@ -295,7 +295,7 @@ describe('preview toolbar (T027 picker)', () => {
       onPickToggle,
     })
 
-    const toggle = screen.getByRole('button', { name: 'Pick element' })
+    const toggle = screen.getByRole('button', { name: 'Pick to edit' })
     expect(toggle).toHaveProperty('disabled', false)
     fireEvent.click(toggle)
     expect(onPickToggle).toHaveBeenCalledTimes(1)
@@ -303,19 +303,19 @@ describe('preview toolbar (T027 picker)', () => {
     cleanup()
     // Idle sessions have nothing to pick.
     renderToolbar({ snapshot: null, canPick: true, onPickToggle })
-    expect(screen.queryByRole('button', { name: 'Pick element' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Pick to edit' })).toBeNull()
   })
 
   it('disables the toggle when the target cannot pick and shows the pressed state', () => {
     renderToolbar({ canPick: false, picking: false, onPickToggle: vi.fn() })
-    expect(screen.getByRole('button', { name: 'Pick element' })).toHaveProperty(
+    expect(screen.getByRole('button', { name: 'Pick to edit' })).toHaveProperty(
       'disabled',
       true,
     )
 
     cleanup()
     renderToolbar({ canPick: true, picking: true, onPickToggle: vi.fn() })
-    const toggle = screen.getByRole('button', { name: 'Stop picking' })
+    const toggle = screen.getByRole('button', { name: 'Cancel' })
     expect(toggle.getAttribute('aria-pressed')).toBe('true')
   })
 })

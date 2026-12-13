@@ -31,10 +31,13 @@ export interface ElementContext {
   readonly role: string | null
   /** Accessible name, not the `name` attribute. */
   readonly name: string
+  /** Short heading of the nearest list item, article or table row. */
+  readonly rowLabel?: string
   readonly text: string
   readonly html: string
   /** Whether the element had a non-zero box and was not CSS-hidden. */
   readonly visible: boolean
+  /** Viewport CSS pixels, matching the captured frame even after scrolling. */
   readonly box: ElementBox
   readonly source: SourceContext | null
 }
@@ -85,6 +88,7 @@ export function isElementContext(value: unknown): value is ElementContext {
     value.classes.every((entry) => typeof entry === 'string') &&
     (value.role === null || typeof value.role === 'string') &&
     typeof value.name === 'string' &&
+    (value.rowLabel === undefined || typeof value.rowLabel === 'string') &&
     typeof value.text === 'string' &&
     typeof value.html === 'string' &&
     typeof value.visible === 'boolean' &&

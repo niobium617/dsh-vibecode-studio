@@ -16,7 +16,6 @@ export const inject = ['slots', 'sidebarRightTabs']
 const KIND = 'vibe-studio'
 
 export function apply(ctx: any): void {
-  const panel = React.createElement(StudioShell)
   const title = (): string => translate('shell.title', { locale: browserLocale() })
   const description = (): string =>
     translate('shell.guide.description', { locale: browserLocale() })
@@ -37,7 +36,8 @@ export function apply(ctx: any): void {
   ctx.effect(() => ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register({
     name: 'sidebar.right.pane.tab',
     key: CLIENT_ID,
-  }, () => panel)), 'vibe-studio: tab body')
+    inject: (sessionId: string) => ({ sessionId }),
+  }, ({ sessionId }: { sessionId?: string }) => React.createElement(StudioShell, { sessionId }))), 'vibe-studio: tab body')
 
   // T032: a null-rendering session-scoped slot forwards the public composer
   // `inputActions` to the handoff bridge. The scoped `inject` shape (id +

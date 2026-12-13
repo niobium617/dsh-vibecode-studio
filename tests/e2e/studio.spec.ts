@@ -46,19 +46,17 @@ test.describe('studio main chain', () => {
       await expect.poll(() => sampleCanvas(page), { timeout: 30_000 }).toBeGreaterThan(0)
 
       // 2. Pick the fixture heading through the preview canvas.
+      await preview.locator('[data-vibe-more-toggle]').click()
+      await preview.locator('[data-vibe-inline]').click()
       const pickToggle = preview.locator('[data-vibe-pick-toggle="1"]')
       await expect(pickToggle).toBeVisible()
       await pickToggle.click()
       await expect(pickToggle).toHaveAttribute('aria-pressed', 'true')
       await clickInPreview(page, 0.15, 0.1)
-      await expect(preview.locator('[data-vibe-pick-card="1"]')).toBeVisible({ timeout: 20_000 })
-      await expect(preview.locator('[data-vibe-annotation-bubble="1"]')).toBeVisible()
-
-      // The card always reports a selector; source mapping is covered by the
-      // source-adapters spec, and `vite-basic` carries no inspector metadata.
-      const selector = await preview.locator('[data-vibe-pick-selector="1"]').innerText()
-      expect(selector.trim().length).toBeGreaterThan(0)
-      await expect(preview.locator('[data-vibe-pick-source]')).toHaveCount(1)
+      const bubble = preview.locator('[data-vibe-annotation-bubble]')
+      await expect(bubble).toBeVisible({ timeout: 20_000 })
+      const selector = await bubble.locator('strong').getAttribute('title')
+      expect(selector?.trim().length).toBeGreaterThan(0)
 
       // 3. Annotate: bubble → saved notice.
       await preview.locator('[data-vibe-annotation-input="1"]').fill(COMMENT)
@@ -72,6 +70,7 @@ test.describe('studio main chain', () => {
       await composer.waitFor({ state: 'visible', timeout: 15_000 })
       await expect.poll(() => composer.innerText(), { timeout: 20_000 }).toContain(COMMENT)
 
+      await expect(composer).toContainText(selector!)
       // 5. Send it: the draft clears and the message lands in the transcript.
       await composer.click()
       await page.keyboard.press('Enter')
@@ -171,8 +170,10 @@ async function stopGenerating(page: Page): Promise<void> {
 }
 
 async function stopPreview(page: Page): Promise<void> {
-  const stop = page
-    .locator('[data-vibe-preview="1"]')
-    .getByRole('button', { name: /^(停止|Stop)$/ })
-  if ((await stop.count()) > 0) await stop.first().click({ timeout: 5_000 })
+  const preview = page.locator('[data-vibe-preview="1"]')
+  if (!(await preview.isVisible())) return
+  const menu = preview.locator('[data-vibe-more-toggle]')
+  if (await menu.getAttribute('aria-expanded') !== 'true') await menu.click({ timeout: 5_000 })
+  const stop = preview.getByRole('menuitem', { name: /^(停止|Stop)$/ })
+  if (await stop.isEnabled({ timeout: 5_000 })) await stop.click({ timeout: 5_000 })
 }

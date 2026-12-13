@@ -6,34 +6,15 @@
   <a href="docs/USAGE.zh-CN.md"><strong>📖 第一次使用？直接看图文使用说明（5 分钟上手 + 界面导览）</strong></a>
 </p>
 
-<p align="center">
-  <a href="docs/USAGE.zh-CN.md#3-功能导览">
-    <img src="https://cdn.jsdelivr.net/gh/niobium617/dsh-vibecode-studio@7a4398d/docs/images/feature-interface-tour.png" alt="Vibe Studio interface tour: Studio tab, five tabs, status row, address bar, preview canvas, picker banner and element card, annotation bubble, bottom drawers" width="920">
-  </a>
-</p>
+![在 Studio 点中第二个「查看路线」，DSH 对话草稿显示「曲院风荷 / 查看路线」](docs/images/studio-native-quote.png)
 
-<p align="center"><em>界面导览（真实预览截图，已脱敏；点图看完整说明）：① Studio 标签页 ② 五个页签 ③ 状态行/更多 ④ 地址栏 ⑤ 预览画布 ⑥ 拾取提示/元素卡片 ⑦ 批注气泡 ⑧ 底部抽屉。</em></p>
+## 点选修改
 
-<p align="center"><strong>The killer feature: live preview + click-to-annotate.</strong><br>
-Point at the exact element, describe the change, and send it to the agent as structured context —
-selector, source location, DOM snapshot — not a screenshot.</p>
+1. 在 DSH 右栏打开 **Vibe Studio**，粘贴本地网址并回车。
+2. 点 **点选修改**，再点页面中要改的地方。看到对话框里的网页引用后，直接写要求，例如「只把这里改成步行路线，旁边两个按钮不动」。
+3. 核对目标后，自己按发送。修改完成后回到预览，检查目标和相邻元素。
 
-<p align="center"><strong>最大特色：实时预览 + 点选页面元素，直接让 DSH 改。</strong><br>
-不用截图、不用描述“左边那个蓝色按钮”。点中它，写一句要改成什么，Agent 收到的是选择器、源码位置和 DOM 上下文。</p>
-
-## 最大特色：实时预览 + 点选元素，直接改
-
-1. **在 DSH 右栏实时预览本地应用** —— 流式 JPEG 约 30 fps，页面可点击、输入、滚动。
-2. **点选出问题的元素，写下修改意见** —— 自动带出选择器、role / 可访问名称、DOM 片段，
-   以及 React / Vue / Svelte 开发态源码位置。
-3. **一键发送到对话** —— 批注进入 composer 草稿，Agent 用 `vibe_annotation_get` /
-   `vibe_observe` / `vibe_preview` 读取结构化上下文并修改代码；不会自动发送，也不会自动提交。
-
-<p align="center">
-  <img src="https://cdn.jsdelivr.net/gh/niobium617/dsh-vibecode-studio@7a4398d/docs/images/feature-send-to-chat.png" alt="Send the annotation to the chat draft; nothing is sent automatically" width="920">
-</p>
-
-<p align="center"><em>点「发送到对话」只写入 composer 草稿；改完后状态行提示「文件已改动」，刷新预览继续下一处。</em></p>
+如果出现页内批注框，在框里写要求，点 **加入对话草稿**。要先攒几处意见，可选 **更多 → 使用页内批注**，写好后点 **稍后处理**。两种路径都不会自动发消息。
 
 **👉 完整的 5 分钟上手流程、功能导览与排障：[使用说明（图文）](docs/USAGE.zh-CN.md)**
 
@@ -50,11 +31,12 @@ DSH Vibecode Studio 是面向 **DeepSeek Harness（DSH）** 的可视化 Vibe Co
 Vibe coding 的关键是让 Agent “看见”结果。截图会丢失元素身份、交互上下文和截图外信息；本插件把预览本身变成反馈界面：
 
 1. 本地 Web 应用在 DSH 右栏中预览，帧以流式 JPEG 传输，断流时回退到拉取式 JPEG。
-2. 点击页面元素即可添加批注，无需离开预览。
-3. 多条批注先进入批注队列，审核后再交接，不自动发送。
-4. Agent 收到的是结构化上下文——路由、选择器、元素信息、源码位置和修改意见，而不是一张不透明的图片。
+2. 支持原生引用的 DSH 可直接在对话框继续写要求。旧版可在选中元素旁写批注。
+3. 发送时可带上选择器、DOM 片段和可用的开发态源码位置。页内批注另有队列和历史。
 
 ### 当前进度
+
+- **2026-12-14** 单行工具栏与点选修改已在两个 DSH Web 版本验证，见[界面对照](design-qa.md)。以下里程碑保留当时的界面说明。
 
 - **M0 / G0 已通过**：S1 传输、S2 composer 交接、S3 screencast/输入/中文、S4 拾取/源码四个 spike 均完成，结论与回退方案见 [spikes/G0.md](spikes/G0.md)。
 - **M1 完成并通过 G1**：包脚手架与构建链、host ESM 入口、client loader bundle、contracts v1 契约、右栏 Studio shell 与标签页、`ctx.connection` 传输、测试 harness 与 Vite fixture、`.vibe` 设置与设置面板均已完成。
@@ -82,22 +64,35 @@ Vibe coding 的关键是让 Agent “看见”结果。截图会丢失元素身�
 - host/client 通信只走 `ctx.connection`，不直接使用 `ctx.webServer`。
 - CDP 只连接已启动或已批准的 loopback 端点，不暴露到网络，并清理进程树。
 
+[安装实测与新人对照表](docs/2026-12-13-Studio新人验证.md)
+
 ### 快速开始
 
 需要 Node.js 24、pnpm 11，以及 DSH `0.2.1-rc.2` 或更新版本。**只装进开发 profile `vibe-dev`**，
 不要动 `desktop` / `web`。
 
-```bash
+**仅当确认 `vibe-dev` 从未创建时**，先在终端执行一次下面的命令。它会用 Web 模板替换同名配置。已有配置请跳过，切勿用它重置日常环境。若终端找不到 `dsh`，在 PowerShell 中把每条命令开头的 `dsh` 换成 `& "你的安装目录\bin\dsh.cmd"`。
+
+```powershell
+dsh --profile vibe-dev --from-default-profile web --dump-config
+```
+
+确认输出含 `@deepseek-ai/dsh-web-app`。已有配置用 `dsh --profile vibe-dev --dump-config` 检查。若缺少该项，改用一个未占用的开发配置名，初始化和后续命令都使用这个新名字。仅有 base 时插件可能等待 connection，无法打开 Web 页面。
+
+**新人请在仓库根目录用 PowerShell 打包安装。** 当前 GitHub 直装可能缺少 `lib/index.js`，即使依赖安装完成，宿主也可能启动失败。
+
+```powershell
 pnpm install
 pnpm build                                   # lib/index.js + lib/agent.js + lib/client.js
 npm pack                                     # 产出 dsh-vibecode-studio-0.1.0.tgz
-dsh plugin --profile vibe-dev add file:<绝对路径>/dsh-vibecode-studio-0.1.0.tgz
+$pkg = (Resolve-Path .\dsh-vibecode-studio-0.1.0.tgz).Path.Replace("\", "/")
+dsh plugin --profile vibe-dev add "file:$pkg"
 dsh --profile vibe-dev --no-open --host 127.0.0.1 --port 4317
 ```
 
 开发时也可用 `dsh plugin --profile vibe-dev add link:<本仓库绝对路径>`，每次 `pnpm build` 后重启 DSH。
 右栏“新标签页 → Vibe Studio”打开界面。**第一次使用建议先看
-[使用说明（图文）](docs/USAGE.zh-CN.md)**：5 分钟跑通“预览 → 点选元素 → 发送到对话”的闭环。
+[使用说明（图文）](docs/USAGE.zh-CN.md)**：按“预览 → 点选修改 → 核对草稿 → 手动发送 → 检查结果”操作。
 完整安装参数、配置与已知限制见 [用户指南](docs/USER-GUIDE.md)；打包、干净安装验证与发布流程见
 [发布说明](docs/RELEASE.md)。
 

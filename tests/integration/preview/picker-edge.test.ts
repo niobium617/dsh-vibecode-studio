@@ -265,7 +265,6 @@ describe('preview picker (Edge)', () => {
         await picker.activate()
         expect(picker.snapshot().active).toBe(true)
 
-        let lastSelector = ''
         for (const target of targets) {
           await input.move(target.x, target.y)
           const boxShown = await waitFor(
@@ -291,7 +290,6 @@ describe('preview picker (Edge)', () => {
             (snapshot) => snapshot.seq > before,
           )
           if (!picked.pick) throw new Error(`no pick was reported for ${target.name}`)
-          lastSelector = picked.pick.selector
           expect(picked.pick.tag).toBe(target.tag)
           expect(picked.pick.unique).toBe(true)
           if (target.expected !== null) {
@@ -344,7 +342,7 @@ describe('preview picker (Edge)', () => {
           (snapshot) => snapshot.seq > beforeEscape,
         )
         expect(cancelled.active).toBe(false)
-        expect(cancelled.pick?.selector).toBe(lastSelector)
+        expect(cancelled.pick).toBeNull()
         expect(await evaluateJson(control, "document.getElementById('__vibe-picker-host')")).toBeNull()
 
         // Alt+Click works while pick mode is off and is still swallowed.

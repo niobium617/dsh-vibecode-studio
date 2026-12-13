@@ -163,7 +163,7 @@ describe('AnnotationQueue', () => {
     expect(items[0]!.textContent).toContain('[data-testid="save"]')
     expect(items[0]!.textContent).toContain('App.tsx:12')
     expect(document.querySelector('[data-vibe-annotation-hint="1"]')?.textContent).toContain(
-      'never submits',
+      'Review and send the draft in chat.',
     )
   })
 
@@ -266,7 +266,7 @@ describe('AnnotationQueue', () => {
     render(<AnnotationQueue locale="en" send={send} />)
 
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Send to chat' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Add to draft' }))
     })
 
     expect(send).toHaveBeenCalledTimes(1)
@@ -289,7 +289,7 @@ describe('AnnotationQueue', () => {
     await act(async () => {
       result = await sendQueuedAnnotation(annotation, async () => {}, {
         sent: 'Copied to the clipboard — paste it into the chat.',
-        failed: 'Could not send this annotation. Try again.',
+        failed: 'Return to the original chat, clear any selection and retry.',
       })
     })
 
@@ -311,11 +311,11 @@ describe('AnnotationQueue', () => {
     render(<AnnotationQueue locale="en" send={send} />)
 
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Send to chat' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Add to draft' }))
     })
 
     expect(screen.getByRole('alert').textContent).toBe(
-      'Could not send this annotation. Try again.',
+      'Return to the original chat, clear any selection and retry.',
     )
     expect(
       document.querySelector(
@@ -337,9 +337,9 @@ describe('AnnotationQueue', () => {
     )
     render(<AnnotationQueue locale="en" send={send} />)
 
-    fireEvent.click(screen.getByRole('button', { name: 'Send to chat' }))
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Sending…' })).toBeTruthy())
-    const sending = screen.getByRole('button', { name: 'Sending…' }) as HTMLButtonElement
+    fireEvent.click(screen.getByRole('button', { name: 'Add to draft' }))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Adding…' })).toBeTruthy())
+    const sending = screen.getByRole('button', { name: 'Adding…' }) as HTMLButtonElement
     expect(sending.disabled).toBe(true)
     expect((screen.getByRole('button', { name: 'Edit' }) as HTMLButtonElement).disabled).toBe(true)
     expect((screen.getByRole('button', { name: 'Remove' }) as HTMLButtonElement).disabled).toBe(
@@ -362,7 +362,7 @@ describe('AnnotationQueue', () => {
     render(<AnnotationQueue locale="en" />)
 
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Send to chat' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Add to draft' }))
     })
 
     expect(writeText).toHaveBeenCalledTimes(1)
@@ -378,11 +378,11 @@ describe('AnnotationQueue', () => {
     render(<AnnotationQueue locale="en" />)
 
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Send to chat' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Add to draft' }))
     })
 
     expect(screen.getByRole('alert').textContent).toBe(
-      'Could not send this annotation. Try again.',
+      'Return to the original chat, clear any selection and retry.',
     )
     expect(annotationQueueSnapshot()).toHaveLength(1)
   })
@@ -401,9 +401,9 @@ describe('AnnotationQueue', () => {
   it('renders the queue in Chinese', () => {
     add('按钮太小', 'a-1')
     render(<AnnotationQueue locale="zh-CN" />)
-    expect(screen.getByRole('button', { name: '发送到对话' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: '加入对话草稿' })).toBeTruthy()
     expect(screen.getByRole('button', { name: '编辑' })).toBeTruthy()
     expect(screen.getByRole('button', { name: '移除' })).toBeTruthy()
-    expect(screen.getByText(/不会替你提交/)).toBeTruthy()
+    expect(screen.getByText(/请在对话框确认并发送/)).toBeTruthy()
   })
 })

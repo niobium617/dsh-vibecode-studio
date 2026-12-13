@@ -1,22 +1,6 @@
-/**
- * Composer handoff (T032): put a queued annotation into the chat draft without
- * ever sending it.
- *
- * S2 (`spikes/s2/REPORT.md` §3.2–3.3) proved the only public route: a
- * null-rendering slot in `conversation.input.left` receives the session-scoped
- * `inputActions`, and `captureInsertion()` + `insertText()` write at the caret
- * without submitting. `setDraft` is the replace fallback. `createDrafts` and
- * `ctx.conversation.send()` are deliberately not used — they are not public
- * API, and adding screenshot attachments would put the product on an internal
- * implementation detail.
- *
- * The bridge lives outside the conversation slot tree because the Studio tab is
- * a sidebar-right tab. Sessions are keyed by id and the most recently attached
- * one is active, so switching chats retargets the handoff instead of mixing
- * drafts. When no composer is attached (or the write fails) the text goes to
- * the clipboard — the S2 fallback — and the queue keeps the draft if even that
- * fails.
- */
+// Session-scoped draft insertion only. Never replace a draft or submit a turn.
+import { renderElementQuote } from '../../contracts/annotation'
+import type { ElementContext } from '../../contracts/inspect'
 import * as React from 'react'
 import type { AnnotationSender } from './AnnotationQueue'
 import { createTranslator, type Locale } from '../i18n'
@@ -28,7 +12,12 @@ import { createTranslator, type Locale } from '../i18n'
 export interface ComposerInputActions {
   captureInsertion(): unknown
   insertText(text: string, span: unknown): boolean
-  setDraft?(text: string): void
+  insertQuote?(text: string, summary: {
+    label: string
+    title: string
+    body: string
+    detail?: string
+  }): boolean
 }
 
 export interface ComposerHandoffSnapshot {
@@ -192,56 +181,84 @@ async function copyTextToClipboard(text: string): Promise<void> {
   await clipboard.writeText(text)
 }
 
-/**
- * Writes at the caret; a separator keeps two annotations readable when the
- * user already typed something. `insertText` inserts rather than replaces, so
- * an explicit `false` falls back to a whole-draft replace. A throw is treated
- * as an unusable composer: replacing from our mirrored draft could clobber the
- * user's own text, so the caller falls back to the clipboard instead.
- */
-function insertIntoComposer(attachment: ComposerAttachment, text: string): void {
-  const separator = attachment.draft.trim().length > 0 ? '\n\n' : ''
-  const payload = `${separator}${text}`
-  const span = attachment.actions.captureInsertion()
-  const accepted = attachment.actions.insertText(payload, span)
-  if (accepted === false) {
-    if (typeof attachment.actions.setDraft !== 'function') {
-      throw new Error('composer refused the draft')
-    }
-    attachment.actions.setDraft(`${attachment.draft}${separator}${text}`)
-  }
-  // The composer re-reports through `useInput`; this keeps rapid double-sends
-  // from adding a second separator in the same tick.
-  attachment.draft = `${attachment.draft}${payload}`
-  publish()
+function resolveComposer(sessionId?: string): ComposerAttachment | null {
+  if (sessionId !== undefined) return attachments.get(sessionId) ?? null
+  return attachments.size === 1 ? activeAttachment() : null
 }
 
-/**
- * Hands the rendered annotation to the active composer, never sending it.
- * Throws only when neither the composer nor the clipboard accepted the text, so
- * the queue keeps the draft instead of losing it.
- */
-export async function handoffAnnotationText(text: string): Promise<HandoffOutcome> {
-  if (text.trim().length === 0) throw new Error('nothing to hand off')
-  const attachment = activeAttachment()
-  if (attachment === null) {
-    await copyTextToClipboard(text)
-    return { placement: 'clipboard', sessionId: null }
+function caret(actions: ComposerInputActions): unknown {
+  const span = actions.captureInsertion()
+  if (span && typeof span === 'object' && 'start' in span && 'end' in span &&
+      span.start !== span.end) throw new Error('draft selection is not empty')
+  return span
+}
+
+export function elementTitle(element: ElementContext): string {
+  const name = element.name.trim() || element.text.trim() || element.tag
+  return (element.rowLabel && !name.includes(element.rowLabel) ? element.rowLabel + ' / ' + name : name)
+    .replace(/[\u0000-\u001f\u202a-\u202e\u2066-\u2069\s]+/gu, ' ').slice(0, 80)
+}
+
+/** Only a fresh user pick may call this. A refused quote leaves the inline editor available. */
+export function quotePickedElement(
+  element: ElementContext, locale: Locale, sessionId?: string,
+): boolean {
+  const entry = resolveComposer(sessionId)
+  if (!element.unique || !entry || entry.phase !== 'plain') return false
+  const { actions } = entry
+  if (!actions.insertQuote) return false
+  const t = createTranslator(locale)
+  const title = elementTitle(element)
+  const summary = {
+    label: t(element.role === 'button' || element.tag === 'button'
+      ? 'preview.quote.button' : 'preview.quote.element'),
+    title,
+    body: title,
+    detail: element.source?.file.split(/[\\/]/).pop() ?? element.tag,
   }
   try {
-    insertIntoComposer(attachment, text)
+    const span = caret(actions)
+    // DSH serializes the chip as Markdown. Keep both adjacent user instructions
+    // outside its blockquote, including the instruction typed immediately after.
+    if (entry.draft && !entry.draft.endsWith('\n') && !actions.insertText('\n', span)) return false
+    if (!actions.insertQuote(renderElementQuote(element), summary)) return false
   } catch {
+    return false
+  }
+  try {
+    // A final space keeps the retained caret past both line breaks in DSH's editor.
+    actions.insertText('\n\n ', caret(actions))
+  } catch {
+    // Already inserted. Never duplicate it through the fallback editor.
+  }
+  return true
+}
+
+export async function handoffAnnotationText(
+  text: string, sessionId?: string,
+): Promise<HandoffOutcome> {
+  if (!text.trim()) throw new Error('nothing to hand off')
+  const entry = resolveComposer(sessionId)
+  if (!entry) {
+    if (attachments.size > 0) throw new Error('no matching conversation')
     await copyTextToClipboard(text)
     return { placement: 'clipboard', sessionId: null }
   }
-  return { placement: 'composer', sessionId: attachment.sessionId }
+  if (entry.phase !== 'plain' && entry.phase !== 'unknown') throw new Error('composer busy')
+  const payload = (entry.draft.trim() ? '\n\n' : '') + text
+  if (!entry.actions.insertText(payload, caret(entry.actions))) {
+    throw new Error('composer refused the draft')
+  }
+  return { placement: 'composer', sessionId: entry.sessionId }
 }
 
-/** The queue's real sender: the composer when attached, the clipboard otherwise. */
-export function createComposerHandoffSender(locale: Locale = 'en'): AnnotationSender {
+export function createComposerHandoffSender(locale: Locale = 'en', sessionId?: string): AnnotationSender {
   const t = createTranslator(locale)
-  return async (_annotation, text) => {
-    const outcome = await handoffAnnotationText(text)
+  return async (annotation, text) => {
+    if (annotation.sessionId && sessionId && annotation.sessionId !== sessionId) {
+      throw new Error('annotation belongs to another conversation')
+    }
+    const outcome = await handoffAnnotationText(text, sessionId ?? annotation.sessionId)
     return t(outcome.placement === 'composer' ? 'annotation.item.inserted' : 'annotation.item.sent')
   }
 }

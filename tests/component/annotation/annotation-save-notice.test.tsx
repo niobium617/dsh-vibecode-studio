@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /**
  * Save notice (T034 rework): the confirmation after a bubble saves now carries
- * "Send to chat", so pick → save → send is three clicks. The notice must never
+ * "Add to draft", so pick → save → send is three clicks. The notice must never
  * send on its own, must keep the draft queued when the handoff fails, and must
  * hand over the same rendered text as the queue.
  */
@@ -83,7 +83,7 @@ describe('AnnotationSaveNotice', () => {
 
     expect(send).not.toHaveBeenCalled()
     expect(noticeText()).toBe('Added to the annotation queue')
-    expect(screen.getByRole('button', { name: 'Send to chat' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Add to draft' })).toBeTruthy()
     expect(screen.getByRole('button', { name: 'View queue' })).toBeTruthy()
 
     fireEvent.click(screen.getByRole('button', { name: 'View queue' }))
@@ -105,7 +105,7 @@ describe('AnnotationSaveNotice', () => {
     )
 
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Send to chat' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Add to draft' }))
     })
 
     expect(send).toHaveBeenCalledTimes(1)
@@ -115,7 +115,7 @@ describe('AnnotationSaveNotice', () => {
     expect(utf8Bytes(text)).toBeLessThanOrEqual(ANNOTATION_BUDGET_BYTES)
     expect(annotationQueueSnapshot()).toEqual([])
     expect(noticeText()).toBe('Inserted into the chat draft — not sent.')
-    expect(screen.queryByRole('button', { name: 'Send to chat' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Add to draft' })).toBeNull()
     expect(screen.getByRole('button', { name: 'View queue' })).toBeTruthy()
   })
 
@@ -133,7 +133,7 @@ describe('AnnotationSaveNotice', () => {
     )
 
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Send to chat' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Add to draft' }))
     })
 
     expect(noticeText()).toBe('Copied to the clipboard — paste it into the chat.')
@@ -156,12 +156,12 @@ describe('AnnotationSaveNotice', () => {
     )
 
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Send to chat' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Add to draft' }))
     })
 
-    expect(noticeText()).toBe('Could not send this annotation. Try again.')
+    expect(noticeText()).toBe('Return to the original chat, clear any selection and retry.')
     expect(annotationQueueSnapshot()).toHaveLength(1)
-    expect(screen.getByRole('button', { name: 'Send to chat' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Add to draft' })).toBeTruthy()
   })
 
   it('disables the send action while a send is in flight', async () => {
@@ -183,9 +183,9 @@ describe('AnnotationSaveNotice', () => {
       />,
     )
 
-    fireEvent.click(screen.getByRole('button', { name: 'Send to chat' }))
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Sending…' })).toBeTruthy())
-    const sending = screen.getByRole('button', { name: 'Sending…' }) as HTMLButtonElement
+    fireEvent.click(screen.getByRole('button', { name: 'Add to draft' }))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Adding…' })).toBeTruthy())
+    const sending = screen.getByRole('button', { name: 'Adding…' }) as HTMLButtonElement
     expect(sending.disabled).toBe(true)
     expect(send).toHaveBeenCalledTimes(1)
 
@@ -208,7 +208,7 @@ describe('AnnotationSaveNotice', () => {
     )
 
     expect(noticeText()).toBe('Added to the queue, but could not save it to history.')
-    expect(screen.getByRole('button', { name: 'Send to chat' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Add to draft' })).toBeTruthy()
   })
 
   it('reports a direct send from the bubble without offering another one (U02)', async () => {
@@ -226,7 +226,7 @@ describe('AnnotationSaveNotice', () => {
     )
 
     expect(noticeText()).toBe('Inserted into the chat draft — nothing was sent.')
-    expect(screen.queryByRole('button', { name: 'Send to chat' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Add to draft' })).toBeNull()
     expect(screen.getByRole('button', { name: 'View queue' })).toBeTruthy()
   })
 
@@ -257,7 +257,7 @@ describe('AnnotationSaveNotice', () => {
     )
 
     expect(noticeText()).toBe('Inserted into the chat draft — nothing was sent.')
-    expect(screen.queryByRole('button', { name: 'Send to chat' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Add to draft' })).toBeNull()
   })
 
   it('keeps the retry button when a direct send failed', () => {
@@ -269,12 +269,12 @@ describe('AnnotationSaveNotice', () => {
         persisted
         onViewQueue={() => {}}
         send={vi.fn(async () => {})}
-        initialMessage="Could not send this annotation. Try again."
+        initialMessage="Return to the original chat, clear any selection and retry."
       />,
     )
 
-    expect(noticeText()).toBe('Could not send this annotation. Try again.')
-    expect(screen.getByRole('button', { name: 'Send to chat' })).toBeTruthy()
+    expect(noticeText()).toBe('Return to the original chat, clear any selection and retry.')
+    expect(screen.getByRole('button', { name: 'Add to draft' })).toBeTruthy()
     expect(annotationQueueSnapshot()).toHaveLength(1)
   })
 
@@ -291,7 +291,7 @@ describe('AnnotationSaveNotice', () => {
     )
 
     expect(noticeText()).toBe('已加入标注队列')
-    expect(screen.getByRole('button', { name: '发送到对话' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: '加入对话草稿' })).toBeTruthy()
     expect(screen.getByRole('button', { name: '查看队列' })).toBeTruthy()
   })
 })

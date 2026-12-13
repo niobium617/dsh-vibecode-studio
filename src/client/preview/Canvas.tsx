@@ -2,10 +2,8 @@
  * Preview page (T020, toolbar and lifecycle T025, Layout v2 U01).
  *
  * The page owns the frame canvas and the transport feed; the toolbar drives the
- * Host session. Layout v2 keeps the canvas as the main surface: one status line,
- * one address row, a permanent bottom tab bar, and drawers that overlay the
- * stage without changing its size. Viewport sizes moved to Settings → Preview,
- * with a few presets behind the "More" menu.
+ * Host session. The address bar keeps the main pick action visible. Secondary
+ * tools live in More and open drawers without resizing the stage.
  *
  * A one-second status poll turns a crashed browser or closed tab into a
  * visible, restartable `failed` snapshot — there is no automatic reconnect.
@@ -17,6 +15,9 @@
  * what the display can actually paint, however fast CDP delivers frames.
  */
 import * as React from 'react'
+import { isSessionId } from '../../contracts/ids'
+import type { ElementContext } from '../../contracts/inspect'
+import { quotePickedElement } from '../inspect/handoff'
 import type { Annotation } from '../../contracts/annotation'
 import type { TargetKind, TargetViewport } from '../../contracts/target'
 import type { VerifyEvidence } from '../../contracts/verify'
@@ -42,7 +43,7 @@ import {
 } from '../inspect/AnnotationQueue'
 import { AnnotationSaveNotice } from '../inspect/AnnotationSaveNotice'
 import { persistAnnotation } from '../inspect/history-store'
-import { PickCard, usePicker } from '../inspect/Picker'
+import { usePicker } from '../inspect/Picker'
 import { setActiveTab } from '../shell/store'
 import { callUnary } from '../transport/client'
 import { VerifyPanel } from '../verify/VerifyPanel'
@@ -73,13 +74,11 @@ const DRAWER_HEIGHT = '40%'
 
 const pageStyle: React.CSSProperties = {
   display: 'grid',
-  // Exactly three children: toolbar, stage, drawer tabs.
-  gridTemplateRows: 'auto minmax(0, 1fr) auto',
-  gap: 6,
+  gridTemplateRows: 'auto minmax(0, 1fr)',
+  gridTemplateColumns: 'minmax(0, 1fr)',
   height: '100%',
   minHeight: 0,
   boxSizing: 'border-box',
-  padding: '8px 8px 0',
   font: '12px/1.5 system-ui, sans-serif',
 }
 
@@ -90,8 +89,7 @@ const stageStyle: React.CSSProperties = {
   justifyContent: 'center',
   minHeight: 0,
   overflow: 'hidden',
-  borderRadius: 4,
-  background: '#111',
+  background: 'var(--dsw-surface-color, Canvas)',
 }
 
 const buttonStyle: React.CSSProperties = {
@@ -108,7 +106,7 @@ const canvasStyle: React.CSSProperties = {
   display: 'block',
   width: '100%',
   height: '100%',
-  background: '#111',
+  background: 'transparent',
 }
 
 const emptyHintStyle: React.CSSProperties = {
@@ -119,7 +117,7 @@ const emptyHintStyle: React.CSSProperties = {
   padding: 16,
   margin: 0,
   textAlign: 'center',
-  color: '#cfcfcf',
+  opacity: 0.75,
   font: '12px/1.6 system-ui, sans-serif',
   pointerEvents: 'none',
 }
@@ -173,33 +171,10 @@ const failureNoteStyle: React.CSSProperties = {
   wordBreak: 'break-word',
 }
 
-const inputHintStyle: React.CSSProperties = {
-  position: 'absolute',
-  left: 8,
-  bottom: 8,
-  zIndex: 2,
-  margin: 0,
-  padding: '2px 6px',
-  borderRadius: 4,
-  background: 'rgba(0, 0, 0, 0.55)',
-  color: '#e6e6e6',
-  font: '11px/1.4 system-ui, sans-serif',
-  pointerEvents: 'none',
-}
-
 const pickHintStyle: React.CSSProperties = {
-  position: 'absolute',
-  top: 8,
-  left: 8,
-  right: 8,
-  zIndex: 2,
-  margin: 0,
-  padding: '2px 6px',
-  borderRadius: 4,
-  background: 'rgba(59, 130, 246, 0.88)',
-  color: '#fff',
-  font: '11px/1.4 system-ui, sans-serif',
-  pointerEvents: 'none',
+  position: 'absolute', bottom: 14, left: '50%', transform: 'translateX(-50%)',
+  width: 'max-content', maxWidth: '90%', pointerEvents: 'none', margin: 0,
+  padding: '6px 12px', borderRadius: 10, background: '#244ebae8', color: 'white',
 }
 
 function drawerLayerStyle(open: boolean): React.CSSProperties {
@@ -239,6 +214,8 @@ export function fitContain(
 }
 
 export interface PreviewPageProps {
+  readonly queued?: number
+  readonly sessionId?: string
   readonly locale?: Locale
   /** Composer handoff for the save notice; defaults to the clipboard. */
   readonly send?: AnnotationSender
@@ -252,7 +229,7 @@ interface QueueNotice {
   readonly sent: { readonly ok: boolean; readonly message: string } | null
 }
 
-export function PreviewPage({ locale, send }: PreviewPageProps): React.ReactElement {
+export function PreviewPage({ locale, send, sessionId, queued }: PreviewPageProps): React.ReactElement {
   const t = React.useMemo(() => createTranslator(locale ?? 'en'), [locale])
   const [url, setUrl] = React.useState(DEFAULT_PREVIEW_URL)
   const [kind, setKind] = React.useState<TargetKind>('web')
@@ -293,12 +270,53 @@ export function PreviewPage({ locale, send }: PreviewPageProps): React.ReactElem
     enabled: canPick,
     onError: (failure) => setError(errorMessage(failure)),
   })
-  const pickedElement = picker.pick
-
-  // A fresh pick reopens the comment bubble and hides the previous confirmation.
+  const [inline, setInline] = React.useState(false)
+  const [selection, setSelection] = React.useState<{
+    element: ElementContext
+    quoted: boolean
+    sessionId?: string
+    seq: number
+  } | null>(null)
+  // The Host retains its last pick across polls and remounts. Require a fresh
+  // primary pointer release here before allowing any write to a conversation.
+  const intent = React.useRef<{
+    seq: number
+    sessionId?: string
+    time: number
+  } | null>(null)
+  // Escape also works while the toolbar still holds focus.
   React.useEffect(() => {
-    if (pickedElement !== null) setQueueNotice(null)
-  }, [pickedElement])
+    if (!picker.picking) return
+    const stop = (event: KeyboardEvent): void => {
+      if (event.key !== 'Escape' || event.isComposing || event.defaultPrevented) return
+      if (!(event.target instanceof Element) || !event.target.closest('[data-vibe-preview]')) return
+      intent.current = null
+      picker.toggle()
+    }
+    document.addEventListener('keydown', stop)
+    return () => document.removeEventListener('keydown', stop)
+  }, [picker.picking, picker.toggle])
+  React.useEffect(() => {
+    intent.current = null
+    setSelection(null)
+    setQueueNotice(null)
+  }, [sessionId, canPick, snapshot?.url, snapshot?.targetId])
+  React.useEffect(() => {
+    const pending = intent.current
+    if (!pending || picker.seq === null || picker.seq <= pending.seq) return
+    intent.current = null
+    if (!picker.pick || pending.sessionId !== sessionId || Date.now() - pending.time > 5000) return
+    setQueueNotice(null)
+    const quoted = !inline && quotePickedElement(picker.pick, locale ?? 'en', sessionId)
+    setSelection({ element: picker.pick, quoted, sessionId, seq: picker.seq })
+    if (picker.picking) picker.toggle()
+  }, [picker.seq, picker.pick, picker.picking, picker.toggle, inline, locale, sessionId])
+  React.useEffect(() => {
+    if (!selection?.quoted) return
+    const timer = setTimeout(() => setSelection(null), 3500)
+    return () => clearTimeout(timer)
+  }, [selection])
+  const pickedElement = selection && selection.sessionId === sessionId ? selection.element : null
 
   /**
    * Queues the comment and writes the history file. Save and direct-send share
@@ -308,10 +326,13 @@ export function PreviewPage({ locale, send }: PreviewPageProps): React.ReactElem
   const queuePickedComment = (comment: string): Annotation | null => {
     const targetId = snapshot?.targetId ?? null
     if (targetId === null || pickedElement === null) return null
-    const annotation = createElementAnnotation({ targetId, comment, element: pickedElement })
+    const annotation = createElementAnnotation({
+      targetId, comment, element: pickedElement,
+      ...(isSessionId(sessionId) ? { sessionId } : {}),
+    })
     if (!addAnnotationToQueue(annotation)) return null
     setQueueNotice({ annotation, persisted: true, sent: null })
-    picker.dismiss()
+    setSelection(null)
     void persistAnnotation(annotation).then((saved) => {
       if (saved) return
       setQueueNotice((current) =>
@@ -499,6 +520,8 @@ export function PreviewPage({ locale, send }: PreviewPageProps): React.ReactElem
     action: () => Promise<void>,
   ): Promise<void> => {
     if (busy !== null) return
+    intent.current = null
+    setSelection(null)
     setBusy(label)
     setError(null)
     try {
@@ -523,7 +546,9 @@ export function PreviewPage({ locale, send }: PreviewPageProps): React.ReactElem
       return
     }
     await runAction('start', async () => {
-      const viewport = currentViewport()
+      const viewport = currentViewport() ?? (stageSize && stageSize.width >= 64 && stageSize.height >= 64
+        ? { width: Math.min(7680, Math.round(stageSize.width)), height: Math.min(7680, Math.round(stageSize.height)) }
+        : undefined)
       const next = await callUnary<PreviewSessionSnapshot>(
         PREVIEW_START_METHOD,
         { url: target, kind, ...(viewport ? { viewport } : {}) },
@@ -652,8 +677,22 @@ export function PreviewPage({ locale, send }: PreviewPageProps): React.ReactElem
   const networkTab: TabCount = { available: canNetwork, count: networkCounts.total }
 
   return (
-    <div data-vibe-preview="1" data-layout="v2" style={pageStyle}>
+    <div data-vibe-preview="1" data-layout="compact" style={pageStyle}>
       <Toolbar
+        queued={queued}
+        inline={inline}
+        onInlineChange={() => setInline((value) => !value)}
+        tools={
+          <PreviewTabs
+            locale={locale}
+            ready={ready}
+            console={consoleTab}
+            network={networkTab}
+            verify={{ available: true }}
+            open={drawer}
+            onToggle={toggleDrawer}
+          />
+        }
         locale={locale}
         snapshot={snapshot}
         targets={targets}
@@ -671,11 +710,33 @@ export function PreviewPage({ locale, send }: PreviewPageProps): React.ReactElem
         onReload={() => void handleReload()}
         onViewportChange={(viewport) => void handleViewport(viewport)}
         onOpenExternal={handleOpenExternal}
-        onPickToggle={picker.toggle}
+        onPickToggle={() => {
+          setDrawer(null)
+          intent.current = null
+          setSelection(null)
+          setQueueNotice(null)
+          picker.toggle()
+        }}
       />
 
       <div ref={stageRef} data-vibe-stage="1" style={stageStyle}>
-        <div style={boxStyle}>
+        <div style={boxStyle}
+          onWheelCapture={() => { if (selection?.quoted) setSelection(null) }}
+          onPointerUpCapture={(event) => {
+            if (selection?.quoted) setSelection(null)
+            if (event.button !== 0 || !(picker.picking || event.altKey) || picker.seq === null) return
+            intent.current = { seq: picker.seq, sessionId, time: Date.now() }
+          }}>
+          {pickedElement && snapshot?.viewport && (
+            <div data-vibe-highlight="1" aria-hidden style={{
+              pointerEvents: 'none', position: 'absolute', zIndex: 2,
+              left: (100 * pickedElement.box.x / snapshot.viewport.width) + '%',
+              top: (100 * pickedElement.box.y / snapshot.viewport.height) + '%',
+              width: (100 * pickedElement.box.width / snapshot.viewport.width) + '%',
+              height: (100 * pickedElement.box.height / snapshot.viewport.height) + '%',
+              outline: '2px solid #3266ed', outlineOffset: 2, borderRadius: 7,
+            }} />
+          )}
           <canvas
             ref={canvasRef}
             width={1280}
@@ -728,30 +789,21 @@ export function PreviewPage({ locale, send }: PreviewPageProps): React.ReactElem
           </div>
         ) : null}
 
-        {ready && !picker.picking ? (
-          <p data-vibe-input-hint="1" style={inputHintStyle}>
-            {t('preview.input.hint')}
-          </p>
-        ) : null}
-
-        {picker.picking ? (
+        {(picker.picking || selection?.quoted) && (
           <p data-vibe-pick-hint="1" role="status" style={pickHintStyle}>
-            {t('preview.pick.hint.active')}
+            {t(selection?.quoted ? 'preview.quote.done' : 'preview.pick.hint.active')}
           </p>
-        ) : null}
+        )}
 
-        {pickedElement ? (
-          <PickCard locale={locale} pick={pickedElement} onClose={picker.dismiss} />
-        ) : null}
-
-        {pickedElement !== null && bubblePlacement !== null && snapshot?.targetId ? (
+        {!selection?.quoted && pickedElement !== null && bubblePlacement !== null && snapshot?.targetId ? (
           <AnnotationBubble
+            key={selection?.seq}
             locale={locale}
             element={pickedElement}
             placement={bubblePlacement}
             onSave={queuePickedComment}
             onSend={sendPickedComment}
-            onCancel={picker.dismiss}
+            onCancel={() => setSelection(null)}
           />
         ) : null}
 
@@ -801,15 +853,7 @@ export function PreviewPage({ locale, send }: PreviewPageProps): React.ReactElem
         </div>
       </div>
 
-      <PreviewTabs
-        locale={locale}
-        ready={ready}
-        console={consoleTab}
-        network={networkTab}
-        verify={{ available: true }}
-        open={drawer}
-        onToggle={toggleDrawer}
-      />
+
     </div>
   )
 }

@@ -43,18 +43,19 @@ afterEach(() => {
 
 describe('placeBubble', () => {
   it('scales the element box into the frame and sits below it', () => {
-    const placement = placeBubble(geometry({ x: 200, y: 200, width: 120, height: 40 }))
+    const placement = placeBubble(geometry({ x: 200, y: 160, width: 120, height: 40 }))
     // scaleX = 500 / 1000 = 0.5; scaleY = 300 / 600 = 0.5
     expect(placement.left).toBe(110)
-    // bottom = 20 + (240 * 0.5) = 140, then + 6 gap
-    expect(placement.top).toBe(146)
+    // bottom = 20 + (200 * 0.5) = 120, then + 6 gap
+    expect(placement.top).toBe(126)
     expect(placement.side).toBe('below')
   })
 
-  it('stays inside the frame near the right edge', () => {
+  it('leaves the right-hand column of buttons visible', () => {
     const placement = placeBubble(geometry({ x: 900, y: 100, width: 80, height: 20 }))
-    // 10 + 450 would overflow: clamp to 10 + 500 - width - 4
-    expect(placement.left).toBe(FRAME.left + FRAME.width - BUBBLE_WIDTH - 4)
+    expect(placement.side).toBe('left')
+    expect(placement.left + BUBBLE_WIDTH).toBeLessThan(FRAME.left + 450)
+    expect(placement.top).toBe(FRAME.top + 4)
   })
 
   it('flips above the element when there is no room below', () => {
@@ -102,12 +103,12 @@ describe('AnnotationBubble', () => {
     expect(bubble.getAttribute('data-side')).toBe('below')
     expect((bubble as HTMLElement).style.left).toBe('12px')
     expect((bubble as HTMLElement).style.top).toBe('34px')
-    expect(bubble.textContent).toContain('button.primary.large')
+    expect(bubble.textContent).toContain('Save')
 
-    const input = screen.getByRole('textbox', { name: 'What should change? e.g. Make this button bigger' })
+    const input = screen.getByRole('textbox', { name: 'What should change here?' })
     expect(input.getAttribute('maxlength')).toBe(String(ANNOTATION_COMMENT_MAX_CHARS))
     expect(document.activeElement).toBe(input)
-    expect(screen.getByRole('button', { name: 'Add to queue' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Save for later' })).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Cancel' })).toBeTruthy()
   })
 
@@ -124,12 +125,12 @@ describe('AnnotationBubble', () => {
       />,
     )
 
-    fireEvent.click(screen.getByRole('button', { name: 'Add to queue' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save for later' }))
     expect(onSave).not.toHaveBeenCalled()
     expect(screen.getByRole('status').textContent).toBe('Write a comment first.')
 
     fireEvent.change(screen.getByRole('textbox'), { target: { value: '   ' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Add to queue' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save for later' }))
     expect(onSave).not.toHaveBeenCalled()
   })
 
@@ -147,12 +148,12 @@ describe('AnnotationBubble', () => {
     )
 
     const input = screen.getByRole('textbox')
-    fireEvent.click(screen.getByRole('button', { name: 'Add to queue' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save for later' }))
     expect(screen.getByRole('status')).toBeTruthy()
 
     fireEvent.change(input, { target: { value: '  Make this button bigger  ' } })
     expect(screen.queryByRole('status')).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: 'Add to queue' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save for later' }))
     expect(onSave).toHaveBeenCalledWith('Make this button bigger')
   })
 
@@ -199,7 +200,7 @@ describe('AnnotationBubble', () => {
     expect(onSave).not.toHaveBeenCalled()
   })
 
-  it('orders the actions as Add to queue / Send to chat / Cancel (U02)', () => {
+  it('keeps Save for later and Add to draft together, with Cancel in the header', () => {
     render(
       <AnnotationBubble
         locale="en"
@@ -211,14 +212,14 @@ describe('AnnotationBubble', () => {
       />,
     )
 
-    const actions = screen.getByRole('button', { name: 'Add to queue' }).parentElement
+    const actions = screen.getByRole('button', { name: 'Save for later' }).parentElement
     const labels = Array.from(actions?.querySelectorAll('button') ?? []).map(
       (button) => button.textContent,
     )
-    expect(labels).toEqual(['Add to queue', 'Send to chat', 'Cancel'])
+    expect(labels).toEqual(['Save for later', 'Add to draft'])
     // Distinct from the queue's send button so selectors stay unambiguous.
     expect(
-      screen.getByRole('button', { name: 'Send to chat' }).getAttribute('data-vibe-bubble-send'),
+      screen.getByRole('button', { name: 'Add to draft' }).getAttribute('data-vibe-bubble-send'),
     ).toBe('1')
   })
 
@@ -236,12 +237,12 @@ describe('AnnotationBubble', () => {
       />,
     )
 
-    fireEvent.click(screen.getByRole('button', { name: 'Send to chat' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Add to draft' }))
     expect(onSend).not.toHaveBeenCalled()
     expect(screen.getByRole('status').textContent).toBe('Write a comment first.')
 
     fireEvent.change(screen.getByRole('textbox'), { target: { value: '  Ship it  ' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Send to chat' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Add to draft' }))
     expect(onSend).toHaveBeenCalledWith('Ship it')
     expect(onSave).not.toHaveBeenCalled()
   })
@@ -279,7 +280,7 @@ describe('AnnotationBubble', () => {
       />,
     )
     expect(screen.getByRole('group', { name: '标注这个元素' })).toBeTruthy()
-    expect(screen.getByRole('button', { name: '加入标注队列' })).toBeTruthy()
-    expect(screen.getByRole('button', { name: '发送到对话' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: '稍后处理' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: '加入对话草稿' })).toBeTruthy()
   })
 })

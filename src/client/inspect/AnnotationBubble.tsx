@@ -7,13 +7,15 @@
  * to the queue; "Send to chat" (U02) additionally saves the annotation to the
  * history and opens the composer handoff, but never submits the message.
  */
+import { Cross2Icon } from '@radix-ui/react-icons'
+import { elementTitle } from './handoff'
 import * as React from 'react'
 import type { ElementBox, ElementContext } from '../../contracts/inspect'
 import { createTranslator, type Locale } from '../i18n'
 
 /** Fixed footprint used for clamping; the CSS width matches it. */
-export const BUBBLE_WIDTH = 240
-export const BUBBLE_HEIGHT = 168
+export const BUBBLE_WIDTH = 284
+export const BUBBLE_HEIGHT = 188
 export const BUBBLE_GAP = 6
 export const BUBBLE_MARGIN = 4
 /** Keeps a single comment comfortably inside the 4 KB annotation budget. */
@@ -36,7 +38,7 @@ export interface BubbleGeometry {
 export interface BubblePlacement {
   readonly left: number
   readonly top: number
-  readonly side: 'above' | 'below'
+  readonly side: 'above' | 'below' | 'left'
 }
 
 function clamp(value: number, min: number, max: number): number {
@@ -44,10 +46,7 @@ function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value))
 }
 
-/**
- * Places the bubble below the element when it fits, otherwise above it; either
- * way it stays inside the frame so a pick near an edge never pushes it out.
- */
+// Right-aligned actions often repeat vertically. Leave their column visible.
 export function placeBubble({ box, viewport, frame }: BubbleGeometry): BubblePlacement {
   const viewportWidth = viewport.width > 0 ? viewport.width : 1
   const viewportHeight = viewport.height > 0 ? viewport.height : 1
@@ -62,6 +61,15 @@ export function placeBubble({ box, viewport, frame }: BubbleGeometry): BubblePla
   const maxLeft = frame.left + frame.width - BUBBLE_WIDTH - BUBBLE_MARGIN
   const minTop = frame.top + BUBBLE_MARGIN
   const maxTop = frame.top + frame.height - BUBBLE_HEIGHT - BUBBLE_MARGIN
+
+  const left = elementLeft - BUBBLE_WIDTH - 2 * BUBBLE_GAP
+  if (elementLeft >= frame.left + frame.width * 2 / 3 && left >= minLeft) {
+    return {
+      left: Math.round(left),
+      top: Math.round(clamp((elementTop + elementBottom - BUBBLE_HEIGHT) / 2, minTop, maxTop)),
+      side: 'left',
+    }
+  }
 
   const below = elementBottom + BUBBLE_GAP
   const above = elementTop - BUBBLE_HEIGHT - BUBBLE_GAP
@@ -79,23 +87,24 @@ const bubbleStyle: React.CSSProperties = {
   zIndex: 6,
   display: 'grid',
   gap: 6,
+  gridTemplateColumns: 'minmax(0, 1fr)',
   width: BUBBLE_WIDTH,
+  maxWidth: 'calc(100% - 8px)',
+  maxHeight: 'calc(100% - 8px)',
+  overflow: 'auto',
   boxSizing: 'border-box',
-  padding: '6px 8px',
+  padding: 12,
   border: '1px solid var(--dsw-border-color, rgba(127, 127, 127, 0.4))',
-  borderRadius: 6,
+  borderRadius: 14,
   background: 'var(--dsw-surface-color, Canvas)',
   color: 'var(--dsw-text-primary, CanvasText)',
-  boxShadow: '0 6px 20px rgba(0, 0, 0, 0.28)',
+  boxShadow: '0 8px 30px rgba(20, 34, 64, .16)',
   font: '12px/1.5 system-ui, sans-serif',
 }
 
 const anchorStyle: React.CSSProperties = {
-  display: 'block',
-  padding: '2px 6px',
-  borderRadius: 4,
-  background: 'rgba(127, 127, 127, 0.12)',
-  font: '11px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace',
+  fontSize: 13,
+  flex: 1,
   whiteSpace: 'nowrap',
   overflow: 'hidden',
   textOverflow: 'ellipsis',
@@ -117,18 +126,18 @@ const inputStyle: React.CSSProperties = {
 const actionsStyle: React.CSSProperties = {
   display: 'flex',
   flexWrap: 'wrap',
-  gap: 4,
+  gap: 8,
+  justifyContent: 'flex-end',
 }
 
 const actionBaseStyle: React.CSSProperties = {
-  flex: '1 1 auto',
-  padding: '3px 6px',
-  borderRadius: 4,
+  padding: '6px 11px',
+  borderRadius: 8,
   border: '1px solid var(--dsw-border-color, rgba(127, 127, 127, 0.4))',
   background: 'transparent',
   color: 'inherit',
   cursor: 'pointer',
-  font: '11px/1.4 system-ui, sans-serif',
+  font: 'inherit',
   whiteSpace: 'nowrap',
   textAlign: 'center',
 }
@@ -137,7 +146,7 @@ const actionBaseStyle: React.CSSProperties = {
 const sendStyle: React.CSSProperties = {
   ...actionBaseStyle,
   borderColor: 'var(--dsw-accent-color, #3b82f6)',
-  background: 'rgba(59, 130, 246, 0.18)',
+  background: '#3266ed', color: 'white',
 }
 
 const hintBaseStyle: React.CSSProperties = {
@@ -196,6 +205,7 @@ export function AnnotationBubble({
   }
 
   const onKeyDown = (event: React.KeyboardEvent<HTMLTextAreaElement>): void => {
+    if (event.nativeEvent.isComposing) return
     if (event.key === 'Escape') {
       event.preventDefault()
       onCancel()
@@ -208,7 +218,6 @@ export function AnnotationBubble({
     }
   }
 
-  const classes = element.classes.length > 0 ? `.${element.classes.join('.')}` : ''
   return (
     <div
       data-vibe-annotation-bubble="1"
@@ -217,10 +226,13 @@ export function AnnotationBubble({
       aria-label={t('annotation.bubble.title')}
       style={{ ...bubbleStyle, left: placement.left, top: placement.top }}
     >
-      <code style={anchorStyle} title={element.selector}>
-        {element.tag}
-        {classes}
-      </code>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+        <strong style={anchorStyle} title={element.selector}>{elementTitle(element)}</strong>
+        <button type="button" data-vibe-annotation-cancel="1" aria-label={t('annotation.bubble.cancel')}
+          style={{ ...actionBaseStyle, border: 0, padding: 3 }} onClick={onCancel}>
+          <Cross2Icon aria-hidden />
+        </button>
+      </div>
       <textarea
         data-vibe-annotation-input="1"
         aria-label={t('annotation.bubble.placeholder')}
@@ -253,21 +265,14 @@ export function AnnotationBubble({
         >
           {t('annotation.bubble.send')}
         </button>
-        <button
-          type="button"
-          data-vibe-annotation-cancel="1"
-          style={actionBaseStyle}
-          onClick={onCancel}
-        >
-          {t('annotation.bubble.cancel')}
-        </button>
       </div>
       <p
         data-vibe-annotation-hint={warned ? 'warn' : 'hint'}
         role={warned ? 'status' : undefined}
         style={warned ? warnStyle : hintBaseStyle}
       >
-        {warned ? t('annotation.bubble.empty') : t('annotation.bubble.hint')}
+        {warned ? t('annotation.bubble.empty') :
+          t(element.unique ? 'annotation.bubble.hint' : 'annotation.bubble.ambiguous')}
       </p>
     </div>
   )
